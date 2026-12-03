@@ -19,7 +19,7 @@ from casefile.lookups import Lookups
 from casefile.paths import CONFIG_DIR
 from casefile.pipeline import CaseOutcome, case_id_of, run_case
 from casefile.rulebook import RulebookError, load_rulebook
-from casefile.tracing import render_trace, trace_entries
+from casefile.tracing import render_trace, score_text, trace_entries
 
 
 class CliError(Exception):
@@ -48,7 +48,9 @@ def _summary(outcome: CaseOutcome, ledger_path: Path) -> str:
     for entry in trace_entries(outcome.events):
         tokens = f"{entry.tokens_used['total']:,} tokens"
         lines.append(f"  {entry.step:<15}{entry.status:<11}{tokens:>14}{entry.duration_ms:>9,} ms")
-    return "\n".join([*lines, f"LEDGER {ledger_path}"])
+    rules = ", ".join(record.decision_rule_ids) or "none"
+    decision = f"DECISION {record.decision} | {score_text(record)} | rules fired: {rules}"
+    return "\n".join([*lines, f"LEDGER {ledger_path}", f"{decision} | status: {record.status}"])
 
 
 def _run(args: argparse.Namespace) -> int:

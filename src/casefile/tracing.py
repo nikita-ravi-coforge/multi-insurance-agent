@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from casefile.ledger import Event
+from casefile.ledger import CaseRecord, Event, project
 from casefile.llm.port import LLMClient, LLMError, LLMReply, LLMRequest
 
 Timer = Callable[[], float]
@@ -238,6 +238,31 @@ def _total_line(entries: list[TraceEntry]) -> str:
     return f"TOTAL  {len(entries)} steps   {tokens:,} tokens   {calls} model calls   {took:,} ms"
 
 
+def score_text(record: CaseRecord) -> str:
+    """The score to two decimals (three when it needs them) and its band, or `no score`."""
+    if record.score is None:
+        return "no score"
+    score = f"{record.score:.3f}"
+    return f"score {score.removesuffix('0')}, {record.band} band"
+
+
+def _decision_lines(events: list[Event]) -> list[str]:
+    """What code did after the agents: the rules it fired, the decision and the status."""
+    record = project(events)
+    if record.decision is None:
+        return []
+    fired = [f"  {r.rule_id:<3} {r.kind:<9} {r.description}" for r in record.fired_rules]
+    recorded = next(event.data for event in events if event.type == "decision_recorded")
+    proposed = recorded["proposed_decision"] or "nothing"
+    sources = f"(code: {recorded['code_decision']}, agent proposed: {proposed})"
+    return [
+        "RULES FIRED BY CODE" if fired else "RULES FIRED BY CODE   none",
+        *fired,
+        f"DECISION   {record.decision}   {sources}   {score_text(record)}",
+        f"STATUS     {record.status}",
+    ]
+
+
 def render_trace(events: Iterable[Event]) -> str:
     """The trace of one case as text: a header, one block per agent step, then totals."""
     events = list(events)
@@ -247,4 +272,5 @@ def render_trace(events: Iterable[Event]) -> str:
     lines = [f"{header}   rulebook {opened['rulebook_version']}", _RULE]
     for number, entry in enumerate(entries, 1):
         lines += _step_lines(number, entry)
+    lines += _decision_lines(events)
     return "\n".join([*lines, _RULE, _total_line(entries)])
