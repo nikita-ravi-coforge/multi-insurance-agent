@@ -69,10 +69,28 @@ decision precedence and can move the decision toward caution only.
 
 ## Budgets set before building
 
-To be confirmed against measured traces in Part 4.
+Set on 2026-12-03, before any pipeline code, from the prices recorded in
+`config/pricing.yaml` and the default tiers in `config/models.yaml`. To be confirmed
+against measured traces in Part 4.
 
 | | Target per case |
 |---|---|
-| Model calls | 4, plus up to 4 enrichment tool turns |
+| Model calls, normal path | 4 agent calls, plus up to 4 enrichment tool turns (8 at most) |
+| Model calls, worst case | Each step may be rerun once after a gatekeeper rejection, and each call may be retried per the environment settings |
 | Latency | Under 30 seconds end to end |
-| Cost | To be set once current model prices are recorded in `config/pricing.yaml` |
+| Cost, normal path | At most $0.15 |
+| Cost, ceiling | At most $0.40, including a rerun and retries; a case above this is reported |
+
+How the cost target was estimated. Token counts are guesses made before building, and
+the strong tier's output includes its thinking tokens.
+
+| Step | Tier | Calls | Input tokens | Output tokens | Estimated cost |
+|---|---|---|---|---|---|
+| intake | fast | 1 | 1,500 | 600 | $0.0005 |
+| enrichment | fast | up to 5 | 10,000 | 800 | $0.0014 |
+| risk_scoring | strong | 1 | 3,000 | 2,500 | $0.0620 |
+| recommendation | strong | 1 | 2,500 | 1,500 | $0.0400 |
+| **Total** | | up to 8 | 17,000 | 5,400 | **about $0.10** |
+
+The same token counts with every step on the strong tier come to about $0.18, so the
+tier split is what keeps a case inside the target.
