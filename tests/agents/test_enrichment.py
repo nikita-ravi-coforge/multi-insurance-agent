@@ -200,3 +200,35 @@ def test_enrichment_agent_closing_request_is_a_fresh_conversation_holding_the_lo
         "not_executed": [],
     }
     assert proposal.conflicting_fields == ["year_built"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "named"),
+    [
+        ("credit_score", {"zip": "00001"}, "credit_score"),
+        ("property_record", {"street": "1 Test Street"}, "zip"),
+        ("location_hazard", {"zip": 1}, "zip"),
+        ("location_hazard", {"zip": "00001", "radius": "5"}, "radius"),
+    ],
+    ids=["unknown_tool", "missing_zip", "zip_not_a_string", "extra_argument"],
+)
+def test_enrichment_agent_invalid_tool_call_is_not_executed_and_the_error_goes_back_to_the_model(
+    view: EnrichmentView,
+    lookups: RecordingLookups,
+    tool: str,
+    arguments: dict[str, Any],
+    named: str,
+) -> None:
+    bad_call = ToolCall(id="bad", name=tool, arguments=arguments)
+    llm = FakeLLM({"enrichment": [[bad_call], [HAZARD_CALL], "Done.", NO_CONFLICTS]})
+
+    proposal = enrichment_agent(view, llm=llm, lookups=lookups)
+
+    answer = llm.requests[1].messages[-1]
+    assert lookups.executed == [("location_hazard", ZIP)]
+    assert proposal.lookups == [THREE_LOOKUPS[2]]
+    assert (answer.role, answer.tool_call_id) == ("tool", "bad")
+    assert named in answer.content
+    assert _summary(llm.requests[-1])["not_executed"] == [
+        {"tool": tool, "arguments": arguments, "reason": answer.content}
+    ]
