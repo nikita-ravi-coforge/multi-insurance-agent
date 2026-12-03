@@ -33,13 +33,32 @@ pytest -m live                          # real model; needs an API key in .env
 
 ## Run
 
-Available once the pipeline phases are merged:
+```
+python -m casefile run data/applications/APP-1001.json --as-of 2026-12-03
+python -m casefile trace runs/APP-1001.jsonl
+python -m casefile trace runs/APP-1001.jsonl --json
+```
+
+- `run` reads `.env` from the working directory, calls the configured model and writes the
+  ledger to `runs/<case id>.jsonl`. Its last line is the decision.
+- `--as-of` is the date the case is evaluated on (claims lookback, building age). The
+  default is today. The golden cases are written for 2026-12-03.
+- `--runs-dir` puts the ledger somewhere else. A ledger is never overwritten: running a
+  case again into the same directory is refused.
+- `trace` prints what each agent received and produced, with duration and tokens, rebuilt
+  from the ledger. `--json` prints the same entries in the course trace format.
+- A case closes as `decided` (approve or deny) or `needs_human_review` (refer).
+- Exit codes: 0 when the case reached a decision, 2 for unusable input or settings,
+  1 when a model call failed.
+
+To see a run without calling a model, replay a case on its scripted replies:
 
 ```
-python -m casefile run data/applications/APP-1001.json
-python -m casefile trace runs/APP-1001.jsonl
-python -m casefile report runs/
+python -m tests.replay APP-1001
+python -m casefile trace runs/replay/APP-1001.jsonl
 ```
+
+`python -m casefile report runs/` arrives with the cost and latency phase.
 
 ## Models
 
