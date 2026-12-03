@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from casefile.llm.port import ToolSpec
 from casefile.lookups import Lookups
 from casefile.schemas import LookupResult
 
@@ -148,3 +149,24 @@ def test_call_key_differing_only_by_case_or_surrounding_whitespace_is_found(
     result = lookups.call(tool, arguments)
 
     assert (result.tool, result.arguments, result.found) == (tool, arguments, True)
+
+
+def _parameters(*names: str) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {name: {"type": "string"} for name in names},
+        "required": list(names),
+        "additionalProperties": False,
+    }
+
+
+def test_tool_specs_lists_the_three_tools_with_string_only_closed_parameters(
+    tmp_path: Path,
+) -> None:
+    specs = _lookups(tmp_path).tool_specs()
+
+    assert [(type(spec), spec.name, spec.parameters) for spec in specs] == [
+        (ToolSpec, "property_record", _parameters("street", "zip")),
+        (ToolSpec, "claims_history", _parameters("street", "zip")),
+        (ToolSpec, "location_hazard", _parameters("zip")),
+    ]
