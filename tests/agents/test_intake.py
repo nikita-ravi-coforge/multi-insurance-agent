@@ -84,3 +84,19 @@ def test_intake_agent_good_reply_returns_a_proposal_the_gatekeeper_commits(
     assert [event.type for event in ledger.events] == ["case_opened"]
     assert submit(ledger, rulebook, "intake", proposal) == CommitResult(committed=True, reasons=[])
     assert len(llm.requests) == 1
+
+
+def test_intake_agent_with_feedback_puts_every_reason_in_the_user_message(
+    rulebook: Rulebook,
+) -> None:
+    _, view = _case(rulebook)
+    llm = FakeLLM({"intake": [_reply()]})
+    reasons = ["has_sprinklers must be a boolean value, got 'yes'", "year_built is given twice"]
+
+    intake_agent(view, llm=llm, feedback=reasons)
+
+    content = llm.requests[0].messages[0].content
+    assert content.endswith(
+        "- has_sprinklers must be a boolean value, got 'yes'\n- year_built is given twice"
+    )
+    assert '"business_name": "Quillfeather Coffee Roasters"' in content
