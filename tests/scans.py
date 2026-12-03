@@ -12,7 +12,8 @@ def _python_files(root: Path, exempt: tuple[str, ...] = ()) -> list[Path]:
 
 def _text_files(roots: list[Path]) -> list[Path]:
     files = [f for root in roots if root.exists() for f in sorted(root.rglob("*")) if f.is_file()]
-    return [f for f in files if f.suffix in {".py", ".md", ".txt", ".yaml", ".yml", ".json"}]
+    written = [f for f in files if not any(part.endswith(".egg-info") for part in f.parts)]
+    return [f for f in written if f.suffix in {".py", ".md", ".txt", ".yaml", ".yml", ".json"}]
 
 
 def _imported_modules(path: Path) -> list[str]:
