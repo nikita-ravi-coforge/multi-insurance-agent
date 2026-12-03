@@ -11,11 +11,14 @@ from casefile.facts import FactValue
 from casefile.llm.port import ToolSpec
 from casefile.lookups.catalog import TOOLS, check_call, tool_spec
 from casefile.lookups.transform import claims_values, hazard_values, property_values, record_key
+from casefile.paths import DATA_DIR
 from casefile.schemas import LookupResult
 
 
 class Lookups:
-    def __init__(self, data_dir: Path, *, as_of: date, lookback_years: int) -> None:
+    def __init__(
+        self, data_dir: Path = DATA_DIR / "lookups", *, as_of: date, lookback_years: int
+    ) -> None:
         self._data_dir = data_dir
         self._values: dict[str, Callable[[dict[str, Any]], dict[str, FactValue]]] = {
             "property_record": property_values,
