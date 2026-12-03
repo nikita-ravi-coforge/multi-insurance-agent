@@ -385,3 +385,51 @@ def applicable_factors(rulebook: Rulebook, facts: Facts, as_of: date) -> dict[st
     """Factor id to number of occurrences, for every factor the facts support."""
     counts = {f.id: _FACTORS[f.id](f, facts, as_of) for f in rulebook.scoring.factors}
     return {factor_id: count for factor_id, count in counts.items() if count > 0}
+
+
+# --- Decision precedence -------------------------------------------------------------
+
+
+class Verdict(_Strict):
+    """The decision code reaches, and the rule ids that explain it."""
+
+    decision: Decision
+    rule_ids: list[str]
+
+
+def _row_applies(
+    row: PrecedenceRow, step_failed: bool, knockouts: list[str], refers: list[str]
+) -> bool:
+    conditions = {
+        "step_failed": step_failed,
+        "knockout_fired": bool(knockouts),
+        "refer_rule_fired": bool(refers),
+        "score_band": True,
+    }
+    return conditions[row.when]
+
+
+def _row_verdict(
+    rulebook: Rulebook, row: PrecedenceRow, fired: list[str], score: float | None
+) -> Verdict:
+    if row.decision != "from_band":
+        return Verdict(decision=row.decision, rule_ids=[row.rule] if row.rule else fired)
+    if score is None:
+        raise RulebookError("no score and no rule fired: cannot decide")
+    return Verdict(decision=band_for(rulebook, score), rule_ids=[])
+
+
+def decide(
+    rulebook: Rulebook,
+    *,
+    step_failed: bool,
+    knockouts: list[str],
+    refer_rules: list[str],
+    score: float | None,
+) -> Verdict:
+    """Apply the rulebook's precedence rows in order. The first that matches wins."""
+    fired_by_condition = {"knockout_fired": knockouts, "refer_rule_fired": refer_rules}
+    for row in rulebook.decision_precedence:
+        if _row_applies(row, step_failed, knockouts, refer_rules):
+            return _row_verdict(rulebook, row, fired_by_condition.get(row.when, []), score)
+    raise RulebookError("no precedence row matched")

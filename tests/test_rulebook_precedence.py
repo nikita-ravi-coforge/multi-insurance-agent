@@ -35,18 +35,12 @@ IDS = [
 ]
 
 
-@pytest.mark.parametrize(
-    ("step_failed", "knockouts", "refer_rules", "score", "decision", "rule_ids"), TABLE, ids=IDS
-)
-def test_decide_precedence_row_gives_decision_and_explaining_rules(  # noqa: PLR0913
-    rulebook: Rulebook,
-    step_failed: bool,
-    knockouts: list[str],
-    refer_rules: list[str],
-    score: float | None,
-    decision: str,
-    rule_ids: list[str],
+@pytest.mark.parametrize("row", TABLE, ids=IDS)
+def test_decide_precedence_row_gives_decision_and_explaining_rules(
+    rulebook: Rulebook, row: tuple[bool, list[str], list[str], float | None, str, list[str]]
 ) -> None:
+    step_failed, knockouts, refer_rules, score, decision, rule_ids = row
+
     verdict = decide(
         rulebook,
         step_failed=step_failed,
