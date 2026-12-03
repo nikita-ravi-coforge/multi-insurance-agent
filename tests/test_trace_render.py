@@ -1,0 +1,122 @@
+"""The readable trace and the `trace` command."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from casefile.cli import main
+from casefile.ledger import read_events
+from casefile.pipeline import run_case, run_step
+from casefile.rulebook import Rulebook
+from casefile.tracing import render_trace, trace_entries
+from tests.builders import AS_OF, an_intake_proposal, an_open_ledger
+from tests.scripted import application, repository_lookups, scripted_llm
+from tests.test_pipeline_step import ScriptedAgent, _tracer
+
+CASE = "APP-1001"
+
+
+@pytest.fixture
+def ledger_path(rulebook: Rulebook, tmp_path: Path) -> Path:
+    path = tmp_path / f"{CASE}.jsonl"
+    run_case(
+        application(CASE),
+        llm=scripted_llm(CASE),
+        lookups=repository_lookups(rulebook),
+        rulebook=rulebook,
+        as_of=AS_OF,
+        ledger_path=path,
+        timer=lambda: 0.0,
+    )
+    return path
+
+
+def _text(path: Path) -> str:
+    return render_trace(read_events(path))
+
+
+def test_render_trace_starts_with_the_case_its_date_and_the_rulebook_version(
+    ledger_path: Path, rulebook: Rulebook
+) -> None:
+    first = _text(ledger_path).splitlines()[0]
+
+    assert first == f"CASE {CASE}   as of 2026-12-03   rulebook {rulebook.rulebook_version}"
+
+
+def test_render_trace_heads_each_step_with_its_number_name_agent_and_status(
+    ledger_path: Path,
+) -> None:
+    lines = _text(ledger_path).splitlines()
+
+    assert "STEP 1  intake  (intake_agent)  completed" in lines
+    assert "STEP 2  enrichment  (enrichment_agent)  completed" in lines
+
+
+def test_render_trace_shows_tokens_duration_model_calls_and_retries_of_a_step(
+    ledger_path: Path,
+) -> None:
+    text = _text(ledger_path)
+
+    assert "  tokens    6,565 total = 6,310 in + 255 out" in text
+    assert "  took      0 ms, 3 model calls (scripted-fast), 0 retries" in text
+
+
+def test_render_trace_shows_the_same_fact_row_in_intake_output_and_enrichment_input(
+    ledger_path: Path,
+) -> None:
+    lines = _text(ledger_path).splitlines()
+
+    rows = [line.split() for line in lines if line.split()[:2] == ["f-004", "address.street"]]
+    assert (
+        rows
+        == [["f-004", "address.street", "14", "Alder", "Street", "self_reported", "application"]]
+        * 2
+    )
+
+
+def test_render_trace_lines_fit_a_screenshot(ledger_path: Path) -> None:
+    assert max(len(line) for line in _text(ledger_path).splitlines()) <= 110
+
+
+def test_render_trace_of_a_failed_step_lists_its_errors_and_no_output(rulebook: Rulebook) -> None:
+    ledger = an_open_ledger()
+    bad = an_intake_proposal({"business_type": "florist"})
+    run_step("intake", ScriptedAgent(bad, bad), ledger=ledger, rulebook=rulebook, tracer=_tracer())
+
+    text = render_trace(ledger.events)
+
+    assert "STEP 1  intake  (intake_agent)  failed" in text
+    assert "  OUTPUT    none: nothing was committed" in text
+    assert "    - attempt 2 rejected by the gatekeeper: " in text
+    assert "    - step failed: proposal rejected by the gatekeeper 2 times" in text
+
+
+def test_trace_command_prints_the_readable_trace(
+    ledger_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["trace", str(ledger_path)])
+
+    assert code == 0
+    assert capsys.readouterr().out.rstrip("\n") == _text(ledger_path)
+
+
+def test_trace_command_with_json_prints_the_entries_in_the_course_format(
+    ledger_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["trace", str(ledger_path), "--json"])
+
+    printed = json.loads(capsys.readouterr().out)
+    expected = [e.model_dump(mode="json") for e in trace_entries(read_events(ledger_path))]
+    assert (code, printed) == (0, expected)
+
+
+def test_trace_command_on_a_missing_ledger_exits_non_zero_with_a_clear_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["trace", str(tmp_path / "nothing.jsonl")])
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    assert "cannot read ledger" in captured.err
