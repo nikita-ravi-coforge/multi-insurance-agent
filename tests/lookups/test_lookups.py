@@ -1,0 +1,46 @@
+import json
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from casefile.lookups import Lookups
+from casefile.schemas import LookupResult
+
+AS_OF = date(2026, 12, 3)
+ADDRESS = {"street": "5 Juniper Row", "zip": "99001"}
+PROPERTY = {
+    "year_built": 1984,
+    "construction_type": "frame",
+    "has_sprinklers": False,
+    "kitchen_suppression": True,
+    "last_inspection": {"date": "2026-02-01", "result": "fail", "open_violations": 3},
+}
+
+
+def _lookups(tmp_path: Path, **records: dict[str, Any]) -> Lookups:
+    """A lookup service over small files in tmp_path; each keyword is one tool's records."""
+    for tool, by_key in records.items():
+        (tmp_path / f"{tool}.json").write_text(json.dumps({"_about": "test", "records": by_key}))
+    return Lookups(tmp_path, as_of=AS_OF, lookback_years=5)
+
+
+def test_property_record_known_address_returns_canonical_fields_with_inspection_flattened(
+    tmp_path: Path,
+) -> None:
+    lookups = _lookups(tmp_path, property_record={"5 juniper row|99001": PROPERTY})
+
+    result = lookups.call("property_record", ADDRESS)
+
+    assert result == LookupResult(
+        tool="property_record",
+        arguments=ADDRESS,
+        found=True,
+        values={
+            "year_built": 1984,
+            "construction_type": "frame",
+            "has_sprinklers": False,
+            "kitchen_suppression": True,
+            "inspection_result": "fail",
+            "open_violations": 3,
+        },
+    )
