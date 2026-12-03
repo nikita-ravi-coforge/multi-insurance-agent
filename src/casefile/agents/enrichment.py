@@ -30,9 +30,19 @@ class LookupTools(Protocol):
     def call(self, tool: str, arguments: dict[str, Any]) -> LookupResult: ...
 
 
-def _request(messages: list[Message], **options: Any) -> LLMRequest:  # noqa: ANN401
+def _request(
+    messages: list[Message],
+    *,
+    tools: Sequence[ToolSpec] = (),
+    output_model: type[EnrichmentFindings] | None = None,
+) -> LLMRequest:
     return LLMRequest(
-        tier=tier_for(STEP), step=STEP, system=load_prompt(STEP), messages=messages, **options
+        tier=tier_for(STEP),
+        step=STEP,
+        system=load_prompt(STEP),
+        messages=messages,
+        tools=list(tools),
+        output_model=output_model,
     )
 
 
