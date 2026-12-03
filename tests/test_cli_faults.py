@@ -87,3 +87,31 @@ def test_run_with_a_fault_it_cannot_read_exits_two_before_anything_runs(
     assert code == 2
     assert "unknown fault kind 'meteor'" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == []
+
+
+def test_run_with_the_primary_out_of_retries_completes_the_step_on_the_fallback(
+    tmp_path: Path,
+) -> None:
+    code, waits = _run(tmp_path, "--inject-fault", "risk_scoring:timeout:3")
+
+    calls = _calls(tmp_path, "risk_scoring")
+    assert (code, waits) == (0, [0.5, 1.0])
+    assert [(call["role"], call["attempt"], "error" in call) for call in calls] == [
+        ("primary", 1, True),
+        ("primary", 2, True),
+        ("primary", 3, True),
+        ("fallback", 4, False),
+    ]
+    assert [e.type for e in _events(tmp_path)].count("step_failed") == 0
+
+
+def test_run_on_the_fallback_prints_which_model_answered_and_keeps_the_decision(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, "--inject-fault", "risk_scoring:timeout:3")
+
+    lines = capsys.readouterr().out.splitlines()
+    answered = next(line for line in lines if "attempt 4" in line)
+    assert answered.split()[:2] == ["4", "fallback"]
+    assert "ok" in answered.split()
+    assert lines[-1].startswith("DECISION approve | score 0.03, approve band")
