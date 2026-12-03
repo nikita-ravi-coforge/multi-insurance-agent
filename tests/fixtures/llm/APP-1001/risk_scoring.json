@@ -1,0 +1,13 @@
+[
+  {
+    "input_tokens": 3600,
+    "output_tokens": 110,
+    "model": "scripted-strong",
+    "data": {
+      "factors": [
+        {"factor_id": "F_COOKING_WITH_SUPPRESSION", "weight": 0.07, "fact_ids": ["f-012", "f-020"]},
+        {"factor_id": "F_PROTECTED_AND_CLAIM_FREE", "weight": -0.07, "fact_ids": ["f-019", "f-011", "f-023"]}
+      ]
+    }
+  }
+]

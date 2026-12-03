@@ -137,3 +137,13 @@ def test_render_trace_lists_small_records_by_name_on_wrapped_lines(ledger_path: 
         "    fields              16 items: business_name, business_type,"
     )
     assert not any(line.lstrip().startswith('{"name"') for line in lines)
+
+
+def test_render_trace_shows_the_score_and_band_code_computed_for_risk_scoring(
+    ledger_path: Path,
+) -> None:
+    lines = _text(ledger_path).splitlines()
+
+    start = lines.index("STEP 3  risk_scoring  (risk_scoring_agent)  completed")
+    assert "    score               0.1" in lines[start:]
+    assert "    band                approve" in lines[start:]

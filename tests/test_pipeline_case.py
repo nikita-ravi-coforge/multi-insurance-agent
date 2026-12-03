@@ -112,3 +112,45 @@ def test_run_case_no_model_request_contains_the_case_id(rulebook: Rulebook) -> N
     requests = [request.system + repr(request.messages) for request in llm.requests]
     assert len(requests) >= 4
     assert [CASE in request for request in requests] == [False] * len(requests)
+
+
+def test_run_case_runs_risk_scoring_after_enrichment(rulebook: Rulebook) -> None:
+    events = _run(rulebook).events
+
+    assert [(e.type, e.data.get("step")) for e in events[7:10]] == [
+        ("step_started", "risk_scoring"),
+        ("proposal_committed", "risk_scoring"),
+        ("step_completed", "risk_scoring"),
+    ]
+
+
+def test_run_case_risk_scoring_receives_the_verified_facts_enrichment_committed(
+    rulebook: Rulebook,
+) -> None:
+    events = _run(rulebook).events
+
+    verified = {f["fact_id"] for f in _of(events, "proposal_committed", "enrichment").data["facts"]}
+    received = _of(events, "step_started", "risk_scoring").data["input"]
+    by_field = {fact["field"]: fact for fact in received["facts"]}
+    assert by_field["has_sprinklers"]["fact_id"] in verified
+    assert (by_field["flood_zone"]["status"], by_field["flood_zone"]["source"]) == (
+        "verified",
+        "location_hazard",
+    )
+    assert (by_field["has_alarm"]["status"], received["building_age_years"]) == (
+        "self_reported",
+        31,
+    )
+    assert "business_name" not in by_field
+
+
+def test_run_case_score_and_band_are_computed_in_code_from_the_chosen_weights(
+    rulebook: Rulebook,
+) -> None:
+    outcome = _run(rulebook)
+
+    committed = _of(outcome.events, "proposal_committed", "risk_scoring").data
+    weights = [factor["weight"] for factor in committed["proposal"]["factors"]]
+    assert "score" not in committed["proposal"]
+    assert committed["score"] == round(rulebook.scoring.base_score + sum(weights), 6) == 0.1
+    assert (outcome.record.score, outcome.record.band) == (0.1, "approve")
