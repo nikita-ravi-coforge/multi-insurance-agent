@@ -4,10 +4,9 @@ A harness builds provider-shaped responses and errors with the SDK's own types, 
 reads back what the adapter sent, so the contract tests never mention a provider format.
 """
 
+import json
 from types import SimpleNamespace
 from typing import Any
-
-import json
 
 import anthropic
 import httpx2
