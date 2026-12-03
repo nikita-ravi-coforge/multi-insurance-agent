@@ -20,6 +20,7 @@ from casefile.agents.risk_scoring import risk_scoring_agent
 from casefile.gatekeeper import code_verdict, submit
 from casefile.ledger import CaseRecord, Event, Ledger, open_case, project
 from casefile.llm.port import LLMClient, LLMError, LLMRequestRejected
+from casefile.lookups import LookupUnavailable
 from casefile.rulebook import Rulebook, fired_knockouts, fired_refer_rules, resolve_decision
 from casefile.schemas import AGENT_NAMES, Proposal, StepName
 from casefile.tracing import Timer, Tracer, failure_summary
@@ -54,7 +55,9 @@ def _propose(
     """Ask the agent for a proposal until one is committed. Returns how the step ended.
 
     Retries of the model call happen inside the client. What reaches this function is
-    a call that already used every attempt it was allowed, so the step fails.
+    a call that already used every attempt it was allowed, so the step fails. Lookup
+    data that cannot be read fails the step the same way. Any other exception is a bug
+    in our own code and is left to surface.
     """
     reasons: list[str] = []
     for attempt in range(1, _ATTEMPTS + 1):
@@ -62,6 +65,8 @@ def _propose(
             proposal = call_agent(view, reasons)
         except LLMError as error:
             return _model_failure(error, attempt)
+        except LookupUnavailable as error:
+            return {"error": f"LookupUnavailable: {error}", "kind": "lookup", "attempts": attempt}
         result = submit(ledger, rulebook, step, proposal)
         if result.committed:
             return {"attempts": attempt}
