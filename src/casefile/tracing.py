@@ -193,7 +193,7 @@ def trace_entries(events: Iterable[Event]) -> list[TraceEntry]:
 WIDTH = 108  # wide enough for a fact row, narrow enough for a screenshot
 _RULE = "=" * WIDTH
 _KEY = 20
-_SMALL = 80  # a record this short is listed by its first value only
+_SMALL = 110  # a record this short is listed by its first value only
 
 
 def _show(value: JsonValue) -> str:

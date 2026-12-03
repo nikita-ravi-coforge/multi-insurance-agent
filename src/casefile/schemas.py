@@ -106,6 +106,8 @@ class FieldSpec(Strict):
     name: str
     kind: Kind
     required: bool
+    # Keys the application form uses for this field when they differ from `name`.
+    also_called: list[str]
 
 
 class IntakeView(Strict):

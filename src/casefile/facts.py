@@ -116,6 +116,11 @@ def canonical_field(application_name: str) -> str:
     return APPLICATION_ALIASES.get(application_name, application_name)
 
 
+def form_keys(field: str) -> list[str]:
+    """The application keys that supply a field under a name other than its own."""
+    return [key for key, name in APPLICATION_ALIASES.items() if name == field]
+
+
 def lookup_field(tool: str) -> str:
     """The field of the fact that records a lookup that found nothing or never ran."""
     return f"{LOOKUP_PREFIX}{tool}"

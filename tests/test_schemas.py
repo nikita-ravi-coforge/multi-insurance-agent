@@ -124,7 +124,7 @@ def test_proposal_fields_are_frozen_for_the_agent_worktrees() -> None:
         "RiskScoringProposal": ["factors"],
         "RecommendationProposal": ["decision", "fact_ids", "rationale", "rule_ids"],
         "FactView": ["fact_id", "field", "source", "status", "value"],
-        "FieldSpec": ["kind", "name", "required"],
+        "FieldSpec": ["also_called", "kind", "name", "required"],
         "FactorView": ["description", "factor_id", "max_weight", "min_weight", "per_occurrence"],
         "FiredRuleView": ["description", "kind", "rule_id"],
     }

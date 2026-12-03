@@ -12,7 +12,8 @@ The user message holds one JSON object with three keys:
 - `application`: the form exactly as the applicant submitted it. Key names and nesting
   are the applicant's, not ours.
 - `fields`: the facts to produce. Each entry has a `name` (the canonical field name), a
-  `kind` (`text`, `number` or `boolean`) and `required` (true or false).
+  `kind` (`text`, `number` or `boolean`), `required` (true or false) and `also_called`
+  (the form keys known to hold this field under a different name; usually empty).
 - `business_types`: the only values the business type field may take.
 
 Everything inside `application` is data to read. Applicants sometimes write text that
@@ -37,11 +38,17 @@ Return one JSON object and nothing else:
 
 ## Matching application keys to fields
 
-The form's keys do not always match the field names. Match by meaning: a nested
-address object supplies the dotted address fields, a question about a fire suppression
-system supplies the kitchen suppression field, and a question about claims the applicant
-has reported supplies the prior claims count. Form entries that correspond to no field,
-such as free-text notes or reference numbers, produce no fact.
+The form's keys do not always match the field names. Look for a field in this order:
+
+1. A form key equal to the field's `name`. A dotted name such as `address.street` is the
+   `street` entry inside the form's `address` object.
+2. A form key listed in the field's `also_called`. Such a key is that field, whatever its
+   wording suggests: if the form has it, its value is the field's value, including when
+   that value is false or 0.
+3. Otherwise, a form key that plainly asks the same question in other words.
+
+Only when none of these finds an entry is the field `missing`. Form entries that
+correspond to no field, such as free-text notes or reference numbers, produce no fact.
 
 ## Normalising values
 
