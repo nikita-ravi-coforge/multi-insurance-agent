@@ -132,7 +132,8 @@ example `failed after 4 attempts (3 on <model>, 1 on fallback <model>)`.
 deliberate choice. Each adapter translates the setting for its provider.
 
 Separately, a proposal the gatekeeper rejects is sent back to its agent once with the
-rejection reasons. A second rejection fails the step and fires R5.
+rejection reasons. A second rejection fails the step and fires R5. One such rejection:
+intake marking a yes/no or numeric field `missing` when the form states it outright.
 
 ### Known limits of the adapters
 

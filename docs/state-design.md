@@ -60,6 +60,13 @@ The brief describes `intake_agent(raw_application)`; here the agent receives an 
 that wraps the raw application unchanged, so every agent has the same call shape:
 `<name>_agent(view, *, llm, feedback=())`, with `lookups` added for enrichment.
 
+The intake view also lists, per field, the form keys known to hold that field under
+another name (`also_called`, from the alias table in `facts.py`), so the model is told
+the mapping instead of guessing it. The gatekeeper backs this up: a boolean or number
+field may not be marked `missing` when the form already states a value of that type
+under the field's name or an alias. Text fields and answers given in words are left to
+the agent.
+
 Between risk scoring and recommendation, code sums the score, applies the bands and
 evaluates the knock-out and refer rules. After the recommendation, code applies the
 decision precedence and can move the decision toward caution only.
