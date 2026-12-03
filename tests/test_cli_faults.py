@@ -180,7 +180,11 @@ def test_trace_of_a_failed_step_says_why_and_shows_no_output(
     main(["trace", str(tmp_path / f"{CASE}.jsonl")])
 
     trace = capsys.readouterr().out
-    assert "step failed: LLMTimeout: injected timeout; failed after 4 attempts (3 on " in trace
+    calls = _calls(tmp_path, "risk_scoring")
+    counted = f"(3 on {calls[0]['model']}, 1 on fallback {calls[-1]['model']})"
+    assert "step failed: LLMTimeout: injected timeout; failed after 4 attempts" in trace
+    assert counted in " ".join(trace.split())
+    assert max(len(line) for line in trace.splitlines()) <= 108
     assert "DECISION   refer" in trace
     assert "STATUS     needs_human_review" in trace
     assert "no score" in trace
