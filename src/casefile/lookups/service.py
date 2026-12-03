@@ -22,7 +22,9 @@ class Lookups:
         }
 
     def call(self, tool: str, arguments: dict[str, Any]) -> LookupResult:
-        record = self._records(tool)[record_key(arguments)]
+        record = self._records(tool).get(record_key(arguments))
+        if record is None:
+            return LookupResult(tool=tool, arguments=arguments, found=False, values={})
         values = self._values[tool](record)
         return LookupResult(tool=tool, arguments=arguments, found=True, values=values)
 
