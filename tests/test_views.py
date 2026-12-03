@@ -161,3 +161,14 @@ def test_view_after_intake_never_contains_free_text_or_the_business_name(
 def test_build_view_unknown_step_is_refused(rulebook: Rulebook) -> None:
     with pytest.raises(KeyError):
         build_view("critic", project(an_open_ledger().events), rulebook)
+
+
+def test_intake_view_leaves_out_the_application_id_so_no_model_sees_a_case_id(
+    rulebook: Rulebook,
+) -> None:
+    application = {"application_id": "CASE-77", "business_name": "Test Co", "notes": "n"}
+
+    view = _view(an_open_ledger(application), rulebook, "intake")
+
+    assert view.application == {"business_name": "Test Co", "notes": "n"}
+    assert "CASE-77" not in view.model_dump_json()

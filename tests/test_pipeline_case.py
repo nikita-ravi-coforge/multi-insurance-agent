@@ -96,3 +96,19 @@ def test_run_case_with_a_ledger_path_writes_every_event_to_that_file(
     outcome = _run(rulebook, ledger_path=path)
 
     assert tuple(read_events(path)) == outcome.events
+
+
+def test_run_case_no_model_request_contains_the_case_id(rulebook: Rulebook) -> None:
+    llm = scripted_llm(CASE)
+
+    run_case(
+        application(CASE),
+        llm=llm,
+        lookups=repository_lookups(rulebook),
+        rulebook=rulebook,
+        as_of=AS_OF,
+    )
+
+    requests = [request.model_dump_json() for request in llm.requests]
+    assert len(requests) >= 4
+    assert [CASE in request for request in requests] == [False] * len(requests)
