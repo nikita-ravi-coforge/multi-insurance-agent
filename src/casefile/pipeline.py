@@ -14,6 +14,7 @@ from pydantic import BaseModel, JsonValue
 
 from casefile.agents.enrichment import LookupTools, enrichment_agent
 from casefile.agents.intake import intake_agent
+from casefile.agents.risk_scoring import risk_scoring_agent
 from casefile.gatekeeper import submit
 from casefile.ledger import CaseRecord, Event, Ledger, open_case, project
 from casefile.llm.port import LLMClient
@@ -71,6 +72,7 @@ def _agent_calls(llm: LLMClient, lookups: LookupTools) -> dict[StepName, AgentCa
         "enrichment": lambda view, feedback: enrichment_agent(
             view, llm=llm, lookups=lookups, feedback=feedback
         ),
+        "risk_scoring": lambda view, feedback: risk_scoring_agent(view, llm=llm, feedback=feedback),
     }
 
 
