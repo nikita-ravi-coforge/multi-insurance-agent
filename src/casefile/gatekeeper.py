@@ -5,6 +5,7 @@ rulebook, then either commits it (stamping fact ids, statuses and sources) or re
 with every reason it found. A rejected proposal is logged and never applied.
 """
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -19,6 +20,7 @@ from casefile.facts import (
     canonical_field,
     lookup_field,
     matches_kind,
+    stated_entry,
 )
 from casefile.ledger import CaseRecord, Ledger, project
 from casefile.rulebook import (
@@ -105,13 +107,27 @@ def _intake_value_problem(rulebook: Rulebook, field: str, value: FactValue) -> s
     return None
 
 
+def _missing_problem(record: CaseRecord, field: str, value: FactValue) -> str | None:
+    """A field may be `missing` only when the form does not already state it outright."""
+    if value is not None:
+        return f"{field} is marked missing but has a value"
+    stated = stated_entry(record.application, field)
+    if stated is None:
+        return None
+    key, found = stated
+    return (
+        f"{field} is marked missing, but the form states it under {key!r}: "
+        f"{json.dumps(found)}. Use that value with status self_reported"
+    )
+
+
 def _intake_fact_problem(
-    rulebook: Rulebook, field: str, value: FactValue, status: str
+    record: CaseRecord, rulebook: Rulebook, field: str, value: FactValue, status: str
 ) -> str | None:
     if field not in INTAKE_FIELDS:
         return f"intake may not write field {field!r}"
     if status == "missing":
-        return None if value is None else f"{field} is marked missing but has a value"
+        return _missing_problem(record, field, value)
     return _intake_value_problem(rulebook, field, value)
 
 
@@ -119,7 +135,9 @@ def _check_intake(record: CaseRecord, rulebook: Rulebook, proposal: IntakePropos
     fields = [fact.field for fact in proposal.facts]
     repeated = sorted({field for field in fields if fields.count(field) > 1})
     reasons = [f"{field} is given more than once" for field in repeated]
-    problems = [_intake_fact_problem(rulebook, f.field, f.value, f.status) for f in proposal.facts]
+    problems = [
+        _intake_fact_problem(record, rulebook, f.field, f.value, f.status) for f in proposal.facts
+    ]
     reasons += [problem for problem in problems if problem]
     required = [canonical_field(name) for name in rulebook.required_fields]
     reasons += [
