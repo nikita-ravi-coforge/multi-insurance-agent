@@ -150,6 +150,7 @@ def trace_entries(events: Iterable[Event]) -> list[TraceEntry]:
 WIDTH = 108  # wide enough for a fact row, narrow enough for a screenshot
 _RULE = "=" * WIDTH
 _KEY = 20
+_SMALL = 80  # a record this short is listed by its first value only
 
 
 def _show(value: JsonValue) -> str:
@@ -162,7 +163,7 @@ def _cut(line: str) -> str:
 
 def _wrapped(label: str, text: str) -> list[str]:
     """`label` in a fixed column, then the text, wrapped under itself."""
-    first = f"    {label:<{_KEY}}"
+    first = f"    {label:<{_KEY}}" if len(label) < _KEY - 1 else f"    {label}  "
     return textwrap.wrap(text, WIDTH, initial_indent=first, subsequent_indent=" " * len(first)) or [
         first.rstrip()
     ]
@@ -179,7 +180,7 @@ def _items(label: str, items: list[dict[str, JsonValue]]) -> list[str]:
     if all("fact_id" in item and "field" in item for item in items):
         return [f"    {label} ({len(items)})", *(_fact_row(item) for item in items)]
     compact = [json.dumps(item) for item in items]
-    if all(len(text) <= 60 for text in compact):
+    if all(len(text) <= _SMALL for text in compact):
         names = ", ".join(_show(next(iter(item.values()))) for item in items)
         return _wrapped(label, f"{len(items)} items: {names}")
     return [f"    {label} ({len(items)})", *(_cut(f"      {text}") for text in compact)]

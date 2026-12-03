@@ -133,5 +133,7 @@ def test_render_trace_lists_small_records_by_name_on_wrapped_lines(ledger_path: 
     lines = _text(ledger_path).splitlines()
 
     start = next(n for n, line in enumerate(lines) if line.startswith("    fields "))
-    assert lines[start].startswith("    fields              16 items: business_name, business_type,")
+    assert lines[start].startswith(
+        "    fields              16 items: business_name, business_type,"
+    )
     assert not any(line.lstrip().startswith('{"name"') for line in lines)
