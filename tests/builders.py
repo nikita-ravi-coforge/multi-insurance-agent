@@ -5,8 +5,10 @@ from pathlib import Path
 from typing import Any
 
 from casefile.facts import Fact, FactStatus
+from casefile.gatekeeper import submit
 from casefile.ledger import Ledger, open_case
-from casefile.schemas import IntakeProposal, ProposedFact
+from casefile.rulebook import Rulebook
+from casefile.schemas import EnrichmentProposal, IntakeProposal, LookupResult, ProposedFact
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RULEBOOK_PATH = REPO_ROOT / "config" / "underwriting_rules.yaml"
@@ -85,3 +87,41 @@ def an_intake_proposal(
         for f, v in values.items()
     ]
     return IntakeProposal(facts=facts, injection_flagged=flagged)
+
+
+CLEAN_LOOKUPS: dict[str, dict[str, Any]] = {
+    "property_record": {
+        "year_built": 2003,
+        "construction_type": "masonry",
+        "has_sprinklers": True,
+        "kitchen_suppression": False,
+        "inspection_result": "pass",
+        "open_violations": 0,
+    },
+    "claims_history": {"prior_claims_count": 0, "fire_claims_count": 0},
+    "location_hazard": {"flood_zone": "low", "fire_protection_class": 3, "crime_index": "low"},
+}
+
+
+def a_lookup(
+    tool: str, values: dict[str, Any] | None = None, *, found: bool = True
+) -> LookupResult:
+    """A lookup result. Given values replace the clean defaults for that tool."""
+    merged = (CLEAN_LOOKUPS[tool] | (values or {})) if found else {}
+    return LookupResult(tool=tool, arguments={"zip": "00001"}, found=found, values=merged)
+
+
+def an_enrichment_proposal(
+    changes: dict[str, dict[str, Any]] | None = None, *, skip: tuple[str, ...] = ()
+) -> EnrichmentProposal:
+    """All three lookups, clean, matching `an_intake_proposal`. Changes are per tool."""
+    tools = [tool for tool in CLEAN_LOOKUPS if tool not in skip]
+    lookups = [a_lookup(tool, (changes or {}).get(tool)) for tool in tools]
+    return EnrichmentProposal(lookups=lookups, conflicting_fields=[])
+
+
+def a_case_after_intake(rulebook: Rulebook, changes: dict[str, Any] | None = None) -> Ledger:
+    ledger = an_open_ledger()
+    result = submit(ledger, rulebook, "intake", an_intake_proposal(changes))
+    assert result.committed, result.reasons
+    return ledger
