@@ -3,7 +3,10 @@
 from collections.abc import Iterable
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict
+
+# Fact values are scalars so that every schema sent to a model stays closed and typed.
+FactValue = str | int | float | bool | None
 
 
 class FactStatus(StrEnum):
@@ -18,7 +21,7 @@ class Fact(BaseModel):
 
     fact_id: str
     field: str
-    value: JsonValue
+    value: FactValue
     status: FactStatus
     source: str
     written_by: str
@@ -29,7 +32,7 @@ def supersede(  # noqa: PLR0913 - one keyword per stamped attribute
     old: Fact,
     *,
     fact_id: str,
-    value: JsonValue,
+    value: FactValue,
     status: FactStatus,
     source: str,
     written_by: str,
