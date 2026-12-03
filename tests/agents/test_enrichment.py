@@ -8,7 +8,7 @@ from casefile.agents.enrichment import enrichment_agent
 from casefile.gatekeeper import submit
 from casefile.ledger import Ledger, project
 from casefile.llm.fake import FakeLLM
-from casefile.llm.port import ToolSpec
+from casefile.llm.port import Message, ToolCall, ToolSpec
 from casefile.llm.routing import tier_for
 from casefile.lookups import Lookups
 from casefile.prompts import load_prompt, user_message
@@ -28,6 +28,26 @@ REGISTRY = {
     "last_inspection": {"date": "2026-04-30", "result": "pass", "open_violations": 0},
 }
 NO_CONFLICTS = {"conflicting_fields": []}
+PROPERTY_CALL = ToolCall(id="c1", name="property_record", arguments=STREET_AND_ZIP)
+CLAIMS_CALL = ToolCall(id="c2", name="claims_history", arguments=STREET_AND_ZIP)
+HAZARD_CALL = ToolCall(id="c3", name="location_hazard", arguments=ZIP)
+THREE_LOOKUPS = [
+    LookupResult(
+        tool="property_record",
+        arguments=STREET_AND_ZIP,
+        found=True,
+        values=CLEAN_LOOKUPS["property_record"],
+    ),
+    LookupResult(
+        tool="claims_history",
+        arguments=STREET_AND_ZIP,
+        found=True,
+        values=CLEAN_LOOKUPS["claims_history"],
+    ),
+    LookupResult(
+        tool="location_hazard", arguments=ZIP, found=True, values=CLEAN_LOOKUPS["location_hazard"]
+    ),
+]
 
 
 class RecordingLookups:
@@ -98,3 +118,58 @@ def test_enrichment_agent_model_calls_no_tool_proposes_no_lookups(
     assert (asked.tools, asked.output_model) == (lookups.tool_specs(), None)
     assert (closing.tier, closing.step, closing.system) == (asked.tier, "enrichment", asked.system)
     assert (closing.tools, closing.output_model) == ([], EnrichmentFindings)
+
+
+def _statuses(ledger: Ledger, *fields: str) -> list[tuple[str, str]]:
+    current = project(ledger.events).current
+    return [(current[field].status, current[field].source) for field in fields]
+
+
+def test_enrichment_agent_three_tool_calls_then_findings_proposes_the_results_in_call_order(
+    view: EnrichmentView, lookups: RecordingLookups, ledger: Ledger, rulebook: Rulebook
+) -> None:
+    script = [[PROPERTY_CALL, CLAIMS_CALL], [HAZARD_CALL], "Done.", NO_CONFLICTS]
+    llm = FakeLLM({"enrichment": script})
+
+    proposal = enrichment_agent(view, llm=llm, lookups=lookups)
+
+    assert proposal == EnrichmentProposal(lookups=THREE_LOOKUPS, conflicting_fields=[])
+    assert lookups.executed == [
+        ("property_record", STREET_AND_ZIP),
+        ("claims_history", STREET_AND_ZIP),
+        ("location_hazard", ZIP),
+    ]
+    assert submit(ledger, rulebook, "enrichment", proposal).committed is True
+    assert _missing_lookups(ledger) == []
+    assert _statuses(ledger, "year_built", "prior_claims_count", "flood_zone") == [
+        ("verified", "property_record"),
+        ("verified", "claims_history"),
+        ("verified", "location_hazard"),
+    ]
+
+
+def test_enrichment_agent_tool_results_go_back_to_the_model_after_the_turn_that_asked(
+    view: EnrichmentView, lookups: RecordingLookups
+) -> None:
+    script = [[PROPERTY_CALL, CLAIMS_CALL], [HAZARD_CALL], "Done.", NO_CONFLICTS]
+    llm = FakeLLM({"enrichment": script})
+
+    enrichment_agent(view, llm=llm, lookups=lookups)
+
+    third = llm.requests[2]
+    results = [json.loads(m.content) for m in third.messages if m.role == "tool"]
+    assert [(m.role, m.tool_call_id) for m in third.messages] == [
+        ("user", None),
+        ("assistant", None),
+        ("tool", "c1"),
+        ("tool", "c2"),
+        ("assistant", None),
+        ("tool", "c3"),
+    ]
+    assert third.messages[0] == user_message(view, [])
+    assert third.messages[1] == Message(role="assistant", tool_calls=[PROPERTY_CALL, CLAIMS_CALL])
+    assert third.messages[4] == Message(role="assistant", tool_calls=[HAZARD_CALL])
+    assert results == [lookup.model_dump(mode="json") for lookup in THREE_LOOKUPS]
+    assert [(r.tools, r.output_model) for r in llm.requests[:3]] == [
+        (lookups.tool_specs(), None)
+    ] * 3
