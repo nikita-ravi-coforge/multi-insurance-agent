@@ -6,9 +6,16 @@ from typing import Any
 
 from casefile.facts import Fact, FactStatus
 from casefile.gatekeeper import submit
-from casefile.ledger import Ledger, open_case
-from casefile.rulebook import Rulebook
-from casefile.schemas import EnrichmentProposal, IntakeProposal, LookupResult, ProposedFact
+from casefile.ledger import Ledger, open_case, project
+from casefile.rulebook import Rulebook, factor_fields
+from casefile.schemas import (
+    ChosenFactor,
+    EnrichmentProposal,
+    IntakeProposal,
+    LookupResult,
+    ProposedFact,
+    RiskScoringProposal,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RULEBOOK_PATH = REPO_ROOT / "config" / "underwriting_rules.yaml"
@@ -125,3 +132,42 @@ def a_case_after_intake(rulebook: Rulebook, changes: dict[str, Any] | None = Non
     result = submit(ledger, rulebook, "intake", an_intake_proposal(changes))
     assert result.committed, result.reasons
     return ledger
+
+
+def a_case_after_enrichment(
+    rulebook: Rulebook,
+    intake: dict[str, Any] | None = None,
+    lookups: dict[str, dict[str, Any]] | None = None,
+) -> Ledger:
+    ledger = a_case_after_intake(rulebook, intake)
+    result = submit(ledger, rulebook, "enrichment", an_enrichment_proposal(lookups))
+    assert result.committed, result.reasons
+    return ledger
+
+
+def chosen(ledger: Ledger, factor_id: str, weight: float) -> ChosenFactor:
+    """A factor choice citing the current facts that factor depends on."""
+    current = project(ledger.events).current
+    fact_ids = [current[field].fact_id for field in factor_fields(factor_id) if field in current]
+    return ChosenFactor(factor_id=factor_id, weight=weight, fact_ids=fact_ids)
+
+
+def a_scored_case(
+    rulebook: Rulebook,
+    factors: dict[str, float],
+    intake: dict[str, Any] | None = None,
+    lookups: dict[str, dict[str, Any]] | None = None,
+) -> Ledger:
+    ledger = a_case_after_enrichment(rulebook, intake, lookups)
+    proposal = RiskScoringProposal(factors=[chosen(ledger, f, w) for f, w in factors.items()])
+    result = submit(ledger, rulebook, "risk_scoring", proposal)
+    assert result.committed, result.reasons
+    return ledger
+
+
+def fire(ledger: Ledger, rulebook: Rulebook, rule_id: str) -> None:
+    """Record a fired rule the way the pipeline will."""
+    rules = {r.id: (r, "knockout") for r in rulebook.knockout_rules}
+    rules |= {r.id: (r, "refer") for r in rulebook.refer_rules}
+    rule, kind = rules[rule_id]
+    ledger.append("rule_fired", {"rule_id": rule_id, "description": rule.description, "kind": kind})
