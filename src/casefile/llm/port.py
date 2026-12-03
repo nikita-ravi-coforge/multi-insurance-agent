@@ -16,6 +16,9 @@ Tier = Literal["fast", "strong"]
 class LLMError(Exception):
     """Base of the five errors an adapter may raise. Never raised directly."""
 
+    # Filled in by `llm/resilient.py`: every attempt made before this error was raised.
+    attempts: tuple["Attempt", ...] = ()
+
 
 class LLMTimeout(LLMError):
     """The provider did not answer in time."""
@@ -67,6 +70,16 @@ class Message(_Frozen):
     opaque: dict[str, JsonValue] | None = None
 
 
+class Attempt(_Frozen):
+    """One try at a model call, as the retry layer saw it."""
+
+    role: Literal["primary", "fallback"]
+    model: str
+    error: str | None  # None when this attempt produced the reply
+    duration_ms: int
+    waited_ms: int  # backoff waited before this attempt
+
+
 @dataclass(frozen=True)
 class LLMRequest:
     tier: Tier
@@ -87,6 +100,7 @@ class LLMReply:
     output_tokens: int  # everything billed as output, including any thinking tokens
     model: str
     message: Message  # the assistant turn, ready to append to the next request
+    attempts: tuple[Attempt, ...] = ()  # set by the retry layer; empty from a bare client
 
 
 @runtime_checkable
