@@ -4,6 +4,7 @@ Every rule value is read from the rulebook file. Nothing here repeats one.
 """
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -108,6 +109,7 @@ def load_rulebook(path: Path) -> Rulebook:
 def _check_every_rule_has_code(rulebook: Rulebook, path: Path) -> None:
     """A rule added to the file without a predicate here must not be skipped silently."""
     unknown = [rule.id for rule in rulebook.knockout_rules if rule.id not in _KNOCKOUTS]
+    unknown += [rule.id for rule in rulebook.refer_rules if rule.id not in _REFERS]
     if unknown:
         raise RulebookError(f"rulebook {path} has rules with no code: {', '.join(unknown)}")
 
@@ -224,3 +226,65 @@ def fired_knockouts(rulebook: Rulebook, facts: Facts) -> list[str]:
     return [
         rule.id for rule in rulebook.knockout_rules if _KNOCKOUTS[rule.id](rulebook, rule, facts)
     ]
+
+
+# --- Refer rules ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _ReferInputs:
+    facts: Facts
+    score: float | None
+    injection_flagged: bool
+    step_failed: bool
+
+
+def _r1(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
+    conflicting = (f for f in inputs.facts.values() if f.status is FactStatus.CONFLICTING)
+    return any(fact.field in rulebook.material_fields for fact in conflicting)
+
+
+def _r2(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
+    return any(fact.status is FactStatus.MISSING for fact in inputs.facts.values())
+
+
+def _r3(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
+    return inputs.score is not None and band_for(rulebook, inputs.score) == "refer"
+
+
+def _r4(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
+    limits = [_value(inputs.facts, "building_limit"), _value(inputs.facts, "contents_limit")]
+    if not all(_is_number(limit) for limit in limits):
+        return False
+    return sum(limits) > rulebook.auto_approval_limit_usd
+
+
+def _r5(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
+    return inputs.step_failed
+
+
+def _r6(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
+    return inputs.injection_flagged
+
+
+_REFERS: dict[str, Callable[[Rulebook, _ReferInputs], bool]] = {
+    "R1": _r1,
+    "R2": _r2,
+    "R3": _r3,
+    "R4": _r4,
+    "R5": _r5,
+    "R6": _r6,
+}
+
+
+def fired_refer_rules(
+    rulebook: Rulebook,
+    facts: Facts,
+    *,
+    score: float | None,
+    injection_flagged: bool,
+    step_failed: bool,
+) -> list[str]:
+    """Ids of the refer rules that fire, in rulebook order."""
+    inputs = _ReferInputs(facts, score, injection_flagged, step_failed)
+    return [rule.id for rule in rulebook.refer_rules if _REFERS[rule.id](rulebook, inputs)]
