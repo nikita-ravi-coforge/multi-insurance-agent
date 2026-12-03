@@ -5,6 +5,7 @@ Every rule value is read from the rulebook file. Nothing here repeats one.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -110,6 +111,7 @@ def _check_every_rule_has_code(rulebook: Rulebook, path: Path) -> None:
     """A rule added to the file without a predicate here must not be skipped silently."""
     unknown = [rule.id for rule in rulebook.knockout_rules if rule.id not in _KNOCKOUTS]
     unknown += [rule.id for rule in rulebook.refer_rules if rule.id not in _REFERS]
+    unknown += [factor.id for factor in rulebook.scoring.factors if factor.id not in _FACTORS]
     if unknown:
         raise RulebookError(f"rulebook {path} has rules with no code: {', '.join(unknown)}")
 
@@ -288,3 +290,98 @@ def fired_refer_rules(
     """Ids of the refer rules that fire, in rulebook order."""
     inputs = _ReferInputs(facts, score, injection_flagged, step_failed)
     return [rule.id for rule in rulebook.refer_rules if _REFERS[rule.id](rulebook, inputs)]
+
+
+# --- Which factors apply -------------------------------------------------------------
+# Each function returns how many times its factor applies (0 means it does not).
+
+
+def _text(facts: Facts, field: str) -> str | None:
+    value = _value(facts, field)
+    return value.strip().lower() if isinstance(value, str) else None
+
+
+def _lookup_claims(facts: Facts) -> int | None:
+    claims = _value(facts, "prior_claims_count", lookup_only=True)
+    return int(claims) if _is_number(claims) else None
+
+
+def _f_prior_claim(factor: Factor, facts: Facts, as_of: date) -> int:
+    return _lookup_claims(facts) or 0
+
+
+def _f_no_sprinklers(factor: Factor, facts: Facts, as_of: date) -> int:
+    return int(_value(facts, "has_sprinklers") is False)
+
+
+def _f_frame(factor: Factor, facts: Facts, as_of: date) -> int:
+    return int(_text(facts, "construction_type") == "frame")
+
+
+def _f_old_building(factor: Factor, facts: Facts, as_of: date) -> int:
+    year_built = _value(facts, "year_built")
+    if not _is_number(year_built) or factor.building_age_over_years is None:
+        return 0
+    return int(as_of.year - year_built > factor.building_age_over_years)
+
+
+def _f_cooking_with_suppression(factor: Factor, facts: Facts, as_of: date) -> int:
+    cooking = _value(facts, "cooking_on_premises") is True
+    return int(cooking and _value(facts, "kitchen_suppression") is True)
+
+
+def _f_flood_high(factor: Factor, facts: Facts, as_of: date) -> int:
+    return int(_text(facts, "flood_zone") == "high")
+
+
+def _f_flood_moderate(factor: Factor, facts: Facts, as_of: date) -> int:
+    return int(_text(facts, "flood_zone") == "moderate")
+
+
+def _f_weak_fire_protection(factor: Factor, facts: Facts, as_of: date) -> int:
+    protection_class = _value(facts, "fire_protection_class")
+    if not _is_number(protection_class) or factor.class_at_least is None:
+        return 0
+    return int(protection_class >= factor.class_at_least)
+
+
+def _f_high_crime(factor: Factor, facts: Facts, as_of: date) -> int:
+    return int(_text(facts, "crime_index") == "high")
+
+
+def _f_new_business(factor: Factor, facts: Facts, as_of: date) -> int:
+    years = _value(facts, "years_in_operation")
+    if not _is_number(years) or factor.years_under is None:
+        return 0
+    return int(years < factor.years_under)
+
+
+def _f_no_alarm(factor: Factor, facts: Facts, as_of: date) -> int:
+    return int(_value(facts, "has_alarm") is False)
+
+
+def _f_protected_and_claim_free(factor: Factor, facts: Facts, as_of: date) -> int:
+    protected = _value(facts, "has_sprinklers") is True and _value(facts, "has_alarm") is True
+    return int(protected and _lookup_claims(facts) == 0)
+
+
+_FACTORS: dict[str, Callable[[Factor, Facts, date], int]] = {
+    "F_PRIOR_CLAIM": _f_prior_claim,
+    "F_NO_SPRINKLERS": _f_no_sprinklers,
+    "F_FRAME_CONSTRUCTION": _f_frame,
+    "F_OLD_BUILDING": _f_old_building,
+    "F_COOKING_WITH_SUPPRESSION": _f_cooking_with_suppression,
+    "F_FLOOD_HIGH": _f_flood_high,
+    "F_FLOOD_MODERATE": _f_flood_moderate,
+    "F_WEAK_FIRE_PROTECTION": _f_weak_fire_protection,
+    "F_HIGH_CRIME": _f_high_crime,
+    "F_NEW_BUSINESS": _f_new_business,
+    "F_NO_ALARM": _f_no_alarm,
+    "F_PROTECTED_AND_CLAIM_FREE": _f_protected_and_claim_free,
+}
+
+
+def applicable_factors(rulebook: Rulebook, facts: Facts, as_of: date) -> dict[str, int]:
+    """Factor id to number of occurrences, for every factor the facts support."""
+    counts = {f.id: _FACTORS[f.id](f, facts, as_of) for f in rulebook.scoring.factors}
+    return {factor_id: count for factor_id, count in counts.items() if count > 0}
