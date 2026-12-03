@@ -115,6 +115,7 @@ CASEFILE_FALLBACK_PROVIDER=              # optional
 CASEFILE_FALLBACK_MODEL=                 # optional
 CASEFILE_LLM_TIMEOUT_S=30
 CASEFILE_LLM_MAX_RETRIES=2
+CASEFILE_LLM_THINKING=off                # off or on; translated inside each adapter
 CASEFILE_LLM_BASE_URL=                   # for OpenAI-compatible or local servers
 ANTHROPIC_API_KEY=
 OPENAI_API_KEY=
@@ -137,6 +138,8 @@ Tests that guard this:
 - Functions up to 30 lines; nesting up to 2 levels; no loop inside a loop.
 - Pure functions for decisions; I/O at the edges (`ledger`, `lookups`, `llm`, `cli`).
 - Type hints on every function. `ruff` with complexity limit 8.
+- Ruff rule sets enabled in `pyproject.toml`: `E`, `F`, `I`, `B`, `UP`, `ANN`, `C90`, `BLE`, `PL`
+  (nesting capped at 2; `PLR2004` ignored).
 - No bare `except`. No retries outside `llm/resilient.py` and `lookups/`,
   except this single gatekeeper rerun in the step runner.
 
@@ -147,6 +150,7 @@ Tests that guard this:
   rejection reasons attached. A second rejection fails the step and fires R5. Always on.
 - Rework after an `issue_raised` (behind a feature flag): at most 1 rerun of the owning agent.
 - Model retries, timeout and the fallback chain: from the environment (see "Model adapters").
+- A failure message reports the attempts that were recorded, per model. Never a fixed number.
 - Each optional feature has a flag in `config/features.yaml` and the pipeline works with it off.
 
 ## Workflow
@@ -175,6 +179,8 @@ python -m casefile report runs/
 
 On every push and PR: install, `ruff check`, `ruff format --check`,
 `pytest -m "not live" --cov=casefile --cov-fail-under=85`. No API key in CI.
+CI installs from `uv.lock` (`uv sync --locked --extra dev`). After changing a dependency,
+run `uv lock` and commit the lockfile.
 
 ## Ask before
 

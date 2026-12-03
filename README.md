@@ -20,6 +20,9 @@ pip install -e ".[dev]"
 cp .env.example .env        # only needed for live runs
 ```
 
+For the exact versions CI uses, install from the lockfile instead:
+`uv sync --locked --extra dev`.
+
 ## Test
 
 ```
@@ -53,6 +56,14 @@ model id.
 
 With the defaults (`CASEFILE_LLM_MAX_RETRIES=2` and a fallback set) that is 3 attempts on
 the primary and 1 on the fallback, 4 in total. With no fallback it is 3.
+
+The final line of a failed run is built from the attempts recorded in the ledger, for
+example `failed after 4 attempts (3 on <model>, 1 on fallback <model>)`.
+
+### Thinking
+
+`CASEFILE_LLM_THINKING` is `off` by default, so thinking tokens and their latency are a
+deliberate choice. Each adapter translates the setting for its provider.
 
 Separately, a proposal the gatekeeper rejects is sent back to its agent once with the
 rejection reasons. A second rejection fails the step and fires R5.
