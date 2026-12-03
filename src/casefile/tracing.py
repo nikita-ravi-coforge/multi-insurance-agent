@@ -284,13 +284,18 @@ def attempt_lines(entry: TraceEntry) -> list[str]:
     return [head, *(_attempt_line(n, call) for n, call in enumerate(calls, 1))]
 
 
+def _error_lines(error: str) -> list[str]:
+    """An error in full, as a bullet that wraps onto indented lines."""
+    return textwrap.wrap(error, WIDTH, initial_indent="    - ", subsequent_indent="      ")
+
+
 def _step_lines(number: int, entry: TraceEntry) -> list[str]:
     lines = [f"STEP {number}  {entry.step}  ({entry.agent})  {entry.status}"]
     lines += _measure_lines(entry) + attempt_lines(entry)
     lines += ["  INPUT     what the agent received", *_section(entry.input)]
     lines += _output_lines(entry.output)
     if entry.errors:
-        lines += ["  ERRORS", *(_cut(f"    - {error}") for error in entry.errors)]
+        lines += ["  ERRORS", *(line for error in entry.errors for line in _error_lines(error))]
     return [*lines, ""]
 
 
