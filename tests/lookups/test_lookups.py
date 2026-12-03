@@ -6,7 +6,12 @@ from typing import Any
 import pytest
 
 from casefile.llm.port import ToolSpec
-from casefile.lookups import Lookups
+from casefile.lookups import (
+    InvalidLookupArguments,
+    LookupCallError,
+    Lookups,
+    UnknownLookupTool,
+)
 from casefile.schemas import LookupResult
 
 AS_OF = date(2026, 12, 3)
@@ -170,3 +175,49 @@ def test_tool_specs_lists_the_three_tools_with_string_only_closed_parameters(
         (ToolSpec, "claims_history", _parameters("street", "zip")),
         (ToolSpec, "location_hazard", _parameters("zip")),
     ]
+
+
+@pytest.mark.parametrize("tool", ["credit_score", "Property_Record", ""])
+def test_call_unknown_tool_raises_naming_the_tool_and_reads_nothing(
+    tmp_path: Path, tool: str
+) -> None:
+    lookups = _lookups(tmp_path)
+
+    with pytest.raises(UnknownLookupTool, match=repr(tool)) as raised:
+        lookups.call(tool, {"zip": "99001"})
+
+    assert isinstance(raised.value, LookupCallError)
+    assert isinstance(raised.value, LookupError)
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "problem"),
+    [
+        ("property_record", {"street": "5 Juniper Row"}, "missing.*zip"),
+        ("claims_history", {"zip": "99001"}, "missing.*street"),
+        ("location_hazard", {}, "missing.*zip"),
+        ("location_hazard", {"zip": "99001", "street": "5 Juniper Row"}, "unexpected.*street"),
+        ("property_record", {"street": "5 Juniper Row", "zip": 99001}, "zip must be a string"),
+        ("location_hazard", {"zip": None}, "zip must be a string"),
+        ("property_record", {"street": ["5 Juniper Row"], "zip": "99001"}, "street must be a"),
+    ],
+    ids=[
+        "missing_zip",
+        "missing_street",
+        "no_arguments",
+        "extra_key",
+        "zip_is_a_number",
+        "zip_is_null",
+        "street_is_a_list",
+    ],
+)
+def test_call_bad_arguments_raises_saying_what_is_wrong(
+    tmp_path: Path, tool: str, arguments: dict[str, Any], problem: str
+) -> None:
+    lookups = _lookups(tmp_path)
+
+    with pytest.raises(InvalidLookupArguments, match=problem) as raised:
+        lookups.call(tool, arguments)
+
+    assert isinstance(raised.value, LookupCallError)
+    assert tool in str(raised.value)
