@@ -136,11 +136,15 @@ def band_for(rulebook: Rulebook, score: float) -> Decision:
     raise RulebookError(f"no score band contains {score}")
 
 
+def find_factor(rulebook: Rulebook, factor_id: str) -> Factor | None:
+    return next((f for f in rulebook.scoring.factors if f.id == factor_id), None)
+
+
 def _factor(rulebook: Rulebook, factor_id: str) -> Factor:
-    for factor in rulebook.scoring.factors:
-        if factor.id == factor_id:
-            return factor
-    raise RulebookError(f"factor {factor_id} is not in the rulebook")
+    factor = find_factor(rulebook, factor_id)
+    if factor is None:
+        raise RulebookError(f"factor {factor_id} is not in the rulebook")
+    return factor
 
 
 def _contribution(factor: Factor, weight: float, occurrences: int) -> float:

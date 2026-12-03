@@ -21,10 +21,19 @@ from casefile.facts import (
     matches_kind,
 )
 from casefile.ledger import CaseRecord, Ledger, project
-from casefile.rulebook import Rulebook, is_material_conflict
+from casefile.rulebook import (
+    Rulebook,
+    applicable_factors,
+    band_for,
+    factor_fields,
+    find_factor,
+    is_material_conflict,
+    score_sum,
+)
 from casefile.schemas import (
     AGENT_NAMES,
     MAX_LOOKUP_CALLS,
+    ChosenFactor,
     EnrichmentProposal,
     IntakeProposal,
     LookupResult,
@@ -183,13 +192,78 @@ def _stamp_enrichment(
     return stamper.facts, {"conflicts": conflicts}
 
 
+# --- Risk scoring ----------------------------------------------------------------------
+
+
+def _citation_problems(record: CaseRecord, chosen: ChosenFactor) -> list[str]:
+    """Every cited fact must be current and be about a field the factor depends on."""
+    name = chosen.factor_id
+    if not chosen.fact_ids:
+        return [f"{name} cites no fact"]
+    by_id = {fact.fact_id: fact for fact in record.current.values()}
+    cited = [by_id[fact_id] for fact_id in chosen.fact_ids if fact_id in by_id]
+    reasons = [
+        f"{name} cites {fact_id}, which does not exist in the current record"
+        for fact_id in chosen.fact_ids
+        if fact_id not in by_id
+    ]
+    reasons += [
+        f"{name} cites {fact.field} ({fact.fact_id}), which does not support it"
+        for fact in cited
+        if fact.field not in factor_fields(name)
+    ]
+    return reasons
+
+
+def _factor_problems(record: CaseRecord, rulebook: Rulebook, chosen: ChosenFactor) -> list[str]:
+    factor = find_factor(rulebook, chosen.factor_id)
+    if factor is None:
+        return [f"{chosen.factor_id} is not in the rulebook"]
+    reasons = []
+    if not factor.min <= chosen.weight <= factor.max:
+        reasons.append(
+            f"{factor.id} weight {chosen.weight} is outside {factor.min} to {factor.max}"
+        )
+    return reasons + _citation_problems(record, chosen)
+
+
+def _check_risk_scoring(
+    record: CaseRecord, rulebook: Rulebook, proposal: RiskScoringProposal
+) -> list[str]:
+    ids = [chosen.factor_id for chosen in proposal.factors]
+    known = [i for i in ids if find_factor(rulebook, i)]
+    applicable = applicable_factors(rulebook, record.current, record.as_of)
+    reasons = [f"{i} is chosen more than once" for i in sorted(set(ids)) if ids.count(i) > 1]
+    for chosen in proposal.factors:
+        reasons += _factor_problems(record, rulebook, chosen)
+    reasons += [f"{i} applies to this case but is missing" for i in applicable if i not in ids]
+    reasons += [f"{i} does not apply to this case" for i in known if i not in applicable]
+    return reasons
+
+
+def _stamp_risk_scoring(
+    record: CaseRecord, rulebook: Rulebook, proposal: RiskScoringProposal
+) -> tuple[list[Fact], dict[str, Any]]:
+    occurrences = applicable_factors(rulebook, record.current, record.as_of)
+    score = score_sum(rulebook, proposal.factors, occurrences)
+    return [], {"score": score, "band": band_for(rulebook, score)}
+
+
 # --- Submit ----------------------------------------------------------------------------
 
 Check = Callable[[CaseRecord, Rulebook, Any], list[str]]
 Stamp = Callable[[CaseRecord, Rulebook, Any], tuple[list[Fact], dict[str, Any]]]
 
-_CHECKS: dict[str, Check] = {"intake": _check_intake, "enrichment": _check_enrichment}
-_STAMPS: dict[str, Stamp] = {"intake": _stamp_intake, "enrichment": _stamp_enrichment}
+_CHECKS: dict[str, Check] = {
+    "intake": _check_intake,
+    "enrichment": _check_enrichment,
+    "risk_scoring": _check_risk_scoring,
+}
+_STAMPS: dict[str, Stamp] = {
+    "intake": _stamp_intake,
+    "enrichment": _stamp_enrichment,
+    "risk_scoring": _stamp_risk_scoring,
+}
 
 
 def _reasons(record: CaseRecord, rulebook: Rulebook, step: str, proposal: Proposal) -> list[str]:
