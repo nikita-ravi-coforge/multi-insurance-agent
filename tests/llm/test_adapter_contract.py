@@ -14,9 +14,9 @@ from casefile.llm.port import (
     ToolSpec,
     tool_result,
 )
-from tests.llm.harness import AnthropicHarness, Harness, StubSDK
+from tests.llm.harness import AnthropicHarness, Harness, OpenAIHarness, StubSDK
 
-HARNESSES = [AnthropicHarness()]
+HARNESSES = [AnthropicHarness(), OpenAIHarness()]
 LOOKUP = ToolSpec(
     name="lookup",
     description="Look something up.",

@@ -7,12 +7,17 @@ reads back what the adapter sent, so the contract tests never mention a provider
 from types import SimpleNamespace
 from typing import Any
 
+import json
+
 import anthropic
 import httpx2
+import openai
 from anthropic.types import Message as AnthropicMessage
 from anthropic.types import ThinkingTypes
+from openai.types.chat import ChatCompletion
 
 from casefile.llm.adapters.anthropic import AnthropicAdapter
+from casefile.llm.adapters.openai_compatible import OpenAICompatibleAdapter
 from casefile.llm.port import LLMClient
 from casefile.llm.settings import Settings
 
@@ -128,4 +133,71 @@ class AnthropicHarness:
         return [(b["id"], b["name"], b["input"]) for b in blocks if b["type"] == "tool_use"]
 
 
-Harness = AnthropicHarness
+class OpenAIHarness:
+    name = "openai_compatible"
+
+    def adapter(self, sdk: StubSDK, thinking: str = "off") -> LLMClient:
+        return OpenAICompatibleAdapter(MODELS, settings(thinking), sdk=sdk)
+
+    def response(
+        self, message: dict[str, Any], finish_reason: str = "stop", **usage: int
+    ) -> object:
+        raw = {
+            "id": "c1",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "small-1-served",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": finish_reason,
+                    "message": {"role": "assistant"} | message,
+                }
+            ],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18} | usage,
+        }
+        return ChatCompletion.model_validate(raw)
+
+    def text(self, text: str) -> object:
+        return self.response({"content": text})
+
+    def truncated(self, text: str) -> object:
+        return self.response({"content": text}, finish_reason="length")
+
+    def refused(self) -> object:
+        return self.response({"content": None, "refusal": "I can't help with that."})
+
+    def tool_call(self, call_id: str, name: str, arguments: dict[str, Any]) -> object:
+        function = {"name": name, "arguments": json.dumps(arguments)}
+        call = {"id": call_id, "type": "function", "function": function}
+        return self.response({"content": None, "tool_calls": [call]}, finish_reason="tool_calls")
+
+    def error(self, kind: str) -> Exception:
+        errors = {
+            "timeout": lambda: openai.APITimeoutError(request=_REQUEST),
+            "connection": lambda: openai.APIConnectionError(request=_REQUEST),
+            "rate_limit": lambda: _status_error(openai.RateLimitError, 429),
+            "server": lambda: _status_error(openai.InternalServerError, 500),
+            "bad_request": lambda: _status_error(openai.BadRequestError, 400),
+        }
+        return errors[kind]()
+
+    def sent_schema(self, call: dict[str, Any]) -> dict[str, Any]:
+        return call["response_format"]["json_schema"]["schema"]
+
+    def sent_tools(self, call: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        functions = [tool["function"] for tool in call["tools"]]
+        return [(function["name"], function["parameters"]) for function in functions]
+
+    def sent_tool_results(self, call: dict[str, Any]) -> list[tuple[str, str]]:
+        results = [m for m in call["messages"] if m["role"] == "tool"]
+        return [(m["tool_call_id"], m["content"]) for m in results]
+
+    def sent_tool_calls(self, call: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
+        calls = [c for m in call["messages"] for c in m.get("tool_calls", [])]
+        return [
+            (c["id"], c["function"]["name"], json.loads(c["function"]["arguments"])) for c in calls
+        ]
+
+
+Harness = AnthropicHarness | OpenAIHarness
