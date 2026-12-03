@@ -18,7 +18,7 @@ from casefile.llm.port import (
     assistant_message,
     parse_structured,
 )
-from casefile.llm.settings import Settings
+from casefile.llm.settings import Settings, SettingsError
 
 PROVIDER = "anthropic"
 
@@ -119,18 +119,58 @@ def _reply(request: LLMRequest, response: Any) -> LLMReply:  # noqa: ANN401
     )
 
 
+def _thinking_parameter(model: str, setting: str, types: Any) -> dict[str, str]:  # noqa: ANN401
+    """The `thinking` value that gives `setting` on this model, from its capabilities.
+
+    Off means fully disabled where the model allows it, otherwise the lowest setting it
+    has (`between_tools`: no up-front thinking). A model with neither is refused, so
+    thinking is never paid for by accident.
+    """
+    if setting == "on":
+        if types.adaptive.supported:
+            return {"type": "adaptive"}
+        raise SettingsError(
+            f"{model} does not support adaptive thinking; set CASEFILE_LLM_THINKING=off"
+        )
+    if types.disabled.supported:
+        return {"type": "disabled"}
+    if types.between_tools.supported:
+        return {"type": "between_tools"}
+    raise SettingsError(
+        f"{model} cannot turn thinking off; set CASEFILE_LLM_THINKING=on or use another model"
+    )
+
+
 class AnthropicAdapter:
     def __init__(self, models: Mapping[str, str], settings: Settings, sdk: Any = None) -> None:  # noqa: ANN401
         self._models = dict(models)
         self._settings = settings
+        self._thinking: dict[str, dict[str, str]] = {}
         self._sdk = sdk or anthropic.Anthropic(
             timeout=settings.timeout_s,
             max_retries=0,  # retries live in llm/resilient.py only
             base_url=settings.base_url,
         )
 
+    def validate(self) -> None:
+        """Check at startup that every configured model can honour the thinking setting."""
+        for model in dict.fromkeys(self._models.values()):
+            self._thinking_for(model)
+
+    def _thinking_for(self, model: str) -> dict[str, str]:
+        if model not in self._thinking:
+            try:
+                types = self._sdk.models.retrieve(model).capabilities.thinking.types
+            except (anthropic.APIError, AttributeError) as error:
+                raise SettingsError(
+                    f"cannot check which thinking settings {model} accepts: {error}"
+                ) from error
+            self._thinking[model] = _thinking_parameter(model, self._settings.thinking, types)
+        return self._thinking[model]
+
     def complete(self, request: LLMRequest) -> LLMReply:
-        arguments = _call_arguments(request, self._models[request.tier])
+        model = self._models[request.tier]
+        arguments = _call_arguments(request, model) | {"thinking": self._thinking_for(model)}
         try:
             response = self._sdk.messages.create(**arguments)
         except anthropic.APIError as error:
