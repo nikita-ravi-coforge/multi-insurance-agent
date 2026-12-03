@@ -307,6 +307,37 @@ def test_steering_scan_finds_a_planted_desired_outcome(text: str) -> None:
     assert STEERING.search(text) is not None
 
 
+# Parts of a prohibited attribute's name that are not themselves a characteristic.
+# `status` is also the name of a fact field the prompt has to describe.
+NOT_A_CHARACTERISTIC = {"owner", "or", "as", "signal", "status"}
+
+
+def _personal_characteristics(text: str, rulebook: Rulebook) -> list[str]:
+    """Words from the rulebook's prohibited attributes found in text, as whole words."""
+    parts = {part for attribute in rulebook.prohibited_attributes for part in attribute.split("_")}
+    words = sorted(parts - NOT_A_CHARACTERISTIC)
+    return re.findall(rf"\b(?:{'|'.join(map(re.escape, words))})\b", text, re.IGNORECASE)
+
+
+def test_recommendation_prompt_names_no_personal_characteristic(rulebook: Rulebook) -> None:
+    assert _personal_characteristics(load_prompt("recommendation"), rulebook) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("Never mention age or gender.", ["age", "gender"]),
+        ("Ignore the Marital status and any disability.", ["Marital", "disability"]),
+        ("Each fact has a status; read the whole message.", []),
+    ],
+    ids=["two_attributes", "any_casing", "status_and_message_are_not_attributes"],
+)
+def test_personal_characteristic_scan_finds_planted_words_and_only_those(
+    rulebook: Rulebook, text: str, found: list[str]
+) -> None:
+    assert _personal_characteristics(text, rulebook) == found
+
+
 # --- Live --------------------------------------------------------------------------------
 
 
