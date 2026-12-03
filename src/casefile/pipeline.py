@@ -19,10 +19,10 @@ from casefile.agents.recommendation import recommendation_agent
 from casefile.agents.risk_scoring import risk_scoring_agent
 from casefile.gatekeeper import code_verdict, submit
 from casefile.ledger import CaseRecord, Event, Ledger, open_case, project
-from casefile.llm.port import LLMClient
+from casefile.llm.port import LLMClient, LLMError, LLMRequestRejected
 from casefile.rulebook import Rulebook, fired_knockouts, fired_refer_rules, resolve_decision
 from casefile.schemas import AGENT_NAMES, Proposal, StepName
-from casefile.tracing import Timer, Tracer
+from casefile.tracing import Timer, Tracer, failure_summary
 from casefile.views import build_view
 
 # Given its view and the reasons its last proposal was rejected (empty the first time),
@@ -34,29 +34,59 @@ AgentCall = Callable[[BaseModel, Sequence[str]], Proposal]
 _ATTEMPTS = 2
 
 
+def _model_failure(error: LLMError, attempt: int) -> dict[str, JsonValue]:
+    """How a step ends when its model call failed for good. Nothing is guessed in its place.
+
+    A request the provider rejected outright is a configuration error, not bad luck.
+    """
+    kind = "configuration" if isinstance(error, LLMRequestRejected) else "model"
+    return {
+        "error": f"{type(error).__name__}: {error}",
+        "kind": kind,
+        "failure": failure_summary(error.attempts),
+        "attempts": attempt,
+    }
+
+
+def _propose(
+    step: StepName, call_agent: AgentCall, view: BaseModel, *, ledger: Ledger, rulebook: Rulebook
+) -> dict[str, JsonValue]:
+    """Ask the agent for a proposal until one is committed. Returns how the step ended.
+
+    Retries of the model call happen inside the client. What reaches this function is
+    a call that already used every attempt it was allowed, so the step fails.
+    """
+    reasons: list[str] = []
+    for attempt in range(1, _ATTEMPTS + 1):
+        try:
+            proposal = call_agent(view, reasons)
+        except LLMError as error:
+            return _model_failure(error, attempt)
+        result = submit(ledger, rulebook, step, proposal)
+        if result.committed:
+            return {"attempts": attempt}
+        reasons = result.reasons
+    error = f"proposal rejected by the gatekeeper {_ATTEMPTS} times"
+    return {"error": error, "kind": "rejected", "reasons": reasons, "attempts": _ATTEMPTS}
+
+
 def run_step(
     step: StepName, call_agent: AgentCall, *, ledger: Ledger, rulebook: Rulebook, tracer: Tracer
 ) -> bool:
     """Run one agent step. True when its proposal was committed, False when the step failed.
 
     The view is built here, from the ledger as it stands, and recorded as the step's
-    input: what the trace shows is exactly what the agent was given.
+    input: what the trace shows is exactly what the agent was given. A failed step never
+    raises: it is recorded, and the caller refers the case to a person.
     """
     entry = {"step": step, "agent": AGENT_NAMES[step]}
     view = build_view(step, project(ledger.events), rulebook)
     ledger.append("step_started", entry | {"input": view.model_dump(mode="json")})
     tracer.start()
-    reasons: list[str] = []
-    for attempt in range(1, _ATTEMPTS + 1):
-        result = submit(ledger, rulebook, step, call_agent(view, reasons))
-        if result.committed:
-            ledger.append("step_completed", entry | {"attempts": attempt} | tracer.measured())
-            return True
-        reasons = result.reasons
-    error = f"proposal rejected by the gatekeeper {_ATTEMPTS} times"
-    failure = {"error": error, "reasons": reasons, "attempts": _ATTEMPTS}
-    ledger.append("step_failed", entry | failure | tracer.measured())
-    return False
+    end = _propose(step, call_agent, view, ledger=ledger, rulebook=rulebook)
+    failed = "error" in end
+    ledger.append("step_failed" if failed else "step_completed", entry | end | tracer.measured())
+    return not failed
 
 
 @dataclass(frozen=True)

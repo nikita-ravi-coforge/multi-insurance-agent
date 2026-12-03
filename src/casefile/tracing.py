@@ -39,6 +39,24 @@ def _attempt_calls(
     return calls
 
 
+def failure_summary(attempts: tuple[Attempt, ...]) -> str:
+    """The attempts a failed model call really made, counted per model.
+
+    Built from what was recorded, so it follows the configured retries and fallback.
+    """
+    counts: dict[tuple[str, str], int] = {}
+    for attempt in attempts:
+        key = (attempt.role, attempt.model)
+        counts[key] = counts.get(key, 0) + 1
+    total = max(len(attempts), 1)
+    parts = [
+        f"{n} on {'fallback ' if role == 'fallback' else ''}{model}"
+        for (role, model), n in counts.items()
+    ]
+    detail = f" ({', '.join(parts)})" if parts else ""
+    return f"failed after {total} attempt{'s' if total != 1 else ''}{detail}"
+
+
 class Tracer:
     """An `LLMClient` that records the calls made between `start()` and `measured()`."""
 
@@ -128,7 +146,10 @@ def _errors(group: list[Event], end: dict[str, JsonValue]) -> list[str]:
         for n, call in enumerate(end.get("model_calls", []), 1)
         if "error" in call
     ]
-    return errors + ([f"step failed: {end['error']}"] if "error" in end else [])
+    if "error" not in end:
+        return errors
+    counted = f"; {end['failure']}" if "failure" in end else ""
+    return [*errors, f"step failed: {end['error']}{counted}"]
 
 
 def _output(group: list[Event]) -> dict[str, JsonValue] | None:

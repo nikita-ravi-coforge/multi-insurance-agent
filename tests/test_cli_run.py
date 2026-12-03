@@ -105,14 +105,15 @@ def test_run_command_unreadable_application_exits_two_with_a_clear_message(
     assert not (tmp_path / "runs").exists()
 
 
-def test_run_command_model_error_exits_one_and_says_which_error(
+def test_run_command_model_error_on_every_attempt_refers_the_case_and_exits_zero(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code = _run(tmp_path, llm=FakeLLM({"intake": [LLMTimeout("no answer in 30 s")] * 4}))
 
     captured = capsys.readouterr()
-    assert code == 1
-    assert "LLMTimeout: no answer in 30 s" in captured.err
+    assert code == 0
+    assert captured.out.splitlines()[-1].startswith("DECISION refer | no score | rules fired: R5")
+    assert (tmp_path / f"{CASE}.jsonl").exists()
 
 
 def test_run_command_without_a_client_reads_the_provider_from_the_env_file(
