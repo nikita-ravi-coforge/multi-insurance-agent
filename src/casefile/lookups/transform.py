@@ -10,9 +10,10 @@ _INSPECTION_FIELDS = {"result": "inspection_result", "open_violations": "open_vi
 
 def record_key(arguments: dict[str, str]) -> str:
     """`<street lowercased>|<zip>` for an address lookup, the zip alone otherwise."""
+    zip_code = arguments["zip"].strip()
     if "street" in arguments:
-        return f"{arguments['street'].lower()}|{arguments['zip']}"
-    return arguments["zip"]
+        return f"{arguments['street'].strip().lower()}|{zip_code}"
+    return zip_code
 
 
 def property_values(record: dict[str, Any]) -> dict[str, FactValue]:
