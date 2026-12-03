@@ -24,12 +24,19 @@ def _scripted(item: dict[str, Any]) -> Scripted:
     return Scripted(content, *usage, item.get("model", "scripted-model"))
 
 
+def raw_replies(case_id: str) -> dict[str, list[dict[str, Any]]]:
+    """The scripted replies of a case as plain data, so a test can change one."""
+    files = sorted((FIXTURES / case_id).glob("*.json"))
+    return {file.stem: json.loads(file.read_text()) for file in files}
+
+
+def fake_from(replies: dict[str, list[dict[str, Any]]]) -> FakeLLM:
+    return FakeLLM({step: [_scripted(item) for item in items] for step, items in replies.items()})
+
+
 def scripted_llm(case_id: str) -> FakeLLM:
     """A fake client holding every scripted step of the case."""
-    files = sorted((FIXTURES / case_id).glob("*.json"))
-    return FakeLLM(
-        {file.stem: [_scripted(item) for item in json.loads(file.read_text())] for file in files}
-    )
+    return fake_from(raw_replies(case_id))
 
 
 def application(case_id: str) -> dict[str, Any]:
