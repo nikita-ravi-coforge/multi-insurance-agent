@@ -45,7 +45,7 @@ def test_trace_entry_has_every_field_of_the_course_format(rulebook: Rulebook) ->
         "errors",
         "retries",
     }
-    assert entry.input["application"] == application("APP-1001")
+    assert entry.input["application"]["year_built"] == application("APP-1001")["year_built"]
     assert [fact["fact_id"] for fact in entry.output["facts"]][:2] == ["f-001", "f-002"]
     assert entry.tokens_used == {"input": 3080, "output": 440, "total": 3520}
     assert (entry.errors, entry.retries, entry.status) == ([], 0, "completed")

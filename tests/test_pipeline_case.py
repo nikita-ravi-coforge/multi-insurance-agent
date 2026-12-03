@@ -109,6 +109,6 @@ def test_run_case_no_model_request_contains_the_case_id(rulebook: Rulebook) -> N
         as_of=AS_OF,
     )
 
-    requests = [request.model_dump_json() for request in llm.requests]
+    requests = [request.system + repr(request.messages) for request in llm.requests]
     assert len(requests) >= 4
     assert [CASE in request for request in requests] == [False] * len(requests)

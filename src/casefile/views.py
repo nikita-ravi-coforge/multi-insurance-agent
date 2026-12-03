@@ -28,6 +28,7 @@ _ADDRESS_AND_TYPE = (
     "business_type",
 )
 _ATTENTION = (FactStatus.CONFLICTING, FactStatus.MISSING)
+_CASE_ID_KEY = "application_id"  # names the case; no model is shown it
 
 
 def _fact_views(facts: Iterable[Fact]) -> list[FactView]:
@@ -46,7 +47,8 @@ def intake_view(record: CaseRecord, rulebook: Rulebook) -> IntakeView:
         for name, kind in INTAKE_FIELDS.items()
     ]
     business_types = rulebook.allowed_business_types + rulebook.excluded_business_types
-    return IntakeView(application=record.application, fields=fields, business_types=business_types)
+    application = {k: v for k, v in record.application.items() if k != _CASE_ID_KEY}
+    return IntakeView(application=application, fields=fields, business_types=business_types)
 
 
 def enrichment_view(record: CaseRecord, rulebook: Rulebook) -> EnrichmentView:
