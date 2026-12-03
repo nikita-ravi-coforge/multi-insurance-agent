@@ -37,4 +37,7 @@ def build_client(settings: Settings) -> LLMClient:
 def build_fallback_client(settings: Settings) -> LLMClient:
     """The client used after the primary runs out of retries: each tier's fallback model."""
     models = {"fast": settings.fallback_model_fast, "strong": settings.fallback_model_strong}
+    if settings.fallback_provider != settings.provider:
+        # The base URL belongs to the primary provider's server.
+        settings = settings.model_copy(update={"base_url": None})
     return _build(settings.fallback_provider, models, settings)
