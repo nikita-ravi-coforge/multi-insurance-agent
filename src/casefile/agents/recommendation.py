@@ -1,0 +1,22 @@
+"""The recommendation agent: proposes a decision and the rationale for it.
+
+Score, band and fired rules are computed in code and arrive in the view. The agent
+returns a proposal; the gatekeeper holds it to the rulebook and commits it.
+"""
+
+from casefile.llm.port import LLMClient, LLMRequest
+from casefile.llm.routing import tier_for
+from casefile.schemas import RecommendationProposal, RecommendationView
+
+STEP = "recommendation"
+
+
+def recommendation_agent(view: RecommendationView, *, llm: LLMClient) -> RecommendationProposal:
+    request = LLMRequest(
+        tier=tier_for(STEP),
+        step=STEP,
+        system="",
+        messages=[],
+        output_model=RecommendationProposal,
+    )
+    return llm.complete(request).data
