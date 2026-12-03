@@ -1,17 +1,25 @@
 """Orchestration: plain, sequential Python.
 
-So far this holds the step runner. `run_case` is added when the agents are wired in.
+`run_case` opens a ledger and runs the agent steps in order. Agents never call each
+other and never read the ledger: each gets a view built from it and returns a proposal.
 """
 
+import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 
+from casefile.agents.enrichment import LookupTools, enrichment_agent
+from casefile.agents.intake import intake_agent
 from casefile.gatekeeper import submit
-from casefile.ledger import Ledger, project
+from casefile.ledger import CaseRecord, Event, Ledger, open_case, project
+from casefile.llm.port import LLMClient
 from casefile.rulebook import Rulebook
 from casefile.schemas import AGENT_NAMES, Proposal, StepName
-from casefile.tracing import Tracer
+from casefile.tracing import Timer, Tracer
 from casefile.views import build_view
 
 # Given its view and the reasons its last proposal was rejected (empty the first time),
@@ -46,3 +54,41 @@ def run_step(
     failure = {"error": error, "reasons": reasons, "attempts": _ATTEMPTS}
     ledger.append("step_failed", entry | failure | tracer.measured())
     return False
+
+
+@dataclass(frozen=True)
+class CaseOutcome:
+    """What a run produced: the record rebuilt from the ledger, and the events themselves."""
+
+    record: CaseRecord
+    events: tuple[Event, ...]
+
+
+def _agent_calls(llm: LLMClient, lookups: LookupTools) -> dict[StepName, AgentCall]:
+    """The steps in the order they run. Every agent gets the same client and nothing else."""
+    return {
+        "intake": lambda view, feedback: intake_agent(view, llm=llm, feedback=feedback),
+        "enrichment": lambda view, feedback: enrichment_agent(
+            view, llm=llm, lookups=lookups, feedback=feedback
+        ),
+    }
+
+
+def run_case(  # noqa: PLR0913 - keyword-only options, each with a default
+    raw_application: dict[str, JsonValue],
+    *,
+    llm: LLMClient,
+    lookups: LookupTools,
+    rulebook: Rulebook,
+    as_of: date | None = None,
+    ledger_path: Path | None = None,
+    timer: Timer = time.perf_counter,
+) -> CaseOutcome:
+    """Run one application through the steps. A failed step stops the steps after it."""
+    ledger = Ledger(str(raw_application.get("application_id", "unidentified")), ledger_path)
+    open_case(ledger, raw_application, as_of or date.today(), rulebook.rulebook_version)
+    tracer = Tracer(llm, timer)
+    for step, call_agent in _agent_calls(tracer, lookups).items():
+        if not run_step(step, call_agent, ledger=ledger, rulebook=rulebook, tracer=tracer):
+            break
+    return CaseOutcome(record=project(ledger.events), events=ledger.events)
