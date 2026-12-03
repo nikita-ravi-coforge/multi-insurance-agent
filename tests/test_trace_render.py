@@ -11,7 +11,13 @@ from casefile.pipeline import run_case, run_step
 from casefile.rulebook import Rulebook
 from casefile.tracing import render_trace, trace_entries
 from tests.builders import AS_OF, an_intake_proposal, an_open_ledger
-from tests.scripted import application, repository_lookups, scripted_llm
+from tests.scripted import (
+    application,
+    fake_from,
+    raw_replies,
+    repository_lookups,
+    scripted_llm,
+)
 from tests.test_pipeline_step import ScriptedAgent, _tracer
 
 CASE = "APP-1001"
@@ -147,3 +153,40 @@ def test_render_trace_shows_the_score_and_band_code_computed_for_risk_scoring(
     start = lines.index("STEP 3  risk_scoring  (risk_scoring_agent)  completed")
     assert "    score               0.1" in lines[start:]
     assert "    band                approve" in lines[start:]
+
+
+def test_render_trace_ends_with_the_rules_code_fired_the_decision_and_the_status(
+    ledger_path: Path,
+) -> None:
+    lines = _text(ledger_path).splitlines()
+
+    assert lines[-5:-1] == [
+        "RULES FIRED BY CODE   none",
+        "DECISION   approve   (code: approve, agent proposed: approve)   score 0.10, approve band",
+        "STATUS     decided",
+        "=" * 108,
+    ]
+    assert lines[-1].startswith("TOTAL  4 steps   ")
+
+
+def test_render_trace_lists_each_fired_rule_with_its_kind_and_description(
+    rulebook: Rulebook,
+) -> None:
+    replies = raw_replies(CASE)
+    replies["risk_scoring"] = [{"data": {"factors": []}}, {"data": {"factors": []}}]
+    outcome = run_case(
+        application(CASE),
+        llm=fake_from(replies),
+        lookups=repository_lookups(rulebook),
+        rulebook=rulebook,
+        as_of=AS_OF,
+    )
+
+    lines = render_trace(outcome.events).splitlines()
+
+    assert lines[-6:-2] == [
+        "RULES FIRED BY CODE",
+        "  R5  refer     A pipeline step failed after its retries.",
+        "DECISION   refer   (code: refer, agent proposed: nothing)   no score",
+        "STATUS     needs_human_review",
+    ]

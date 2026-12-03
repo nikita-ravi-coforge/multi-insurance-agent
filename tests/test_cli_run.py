@@ -9,7 +9,7 @@ from casefile.cli import main
 from casefile.ledger import read_events
 from casefile.llm.fake import FakeLLM
 from casefile.llm.port import LLMTimeout
-from tests.scripted import APPLICATIONS, scripted_llm
+from tests.scripted import APPLICATIONS, fake_from, raw_replies, scripted_llm
 
 CASE = "APP-1001"
 APPLICATION = str(APPLICATIONS / f"{CASE}.json")
@@ -128,3 +128,29 @@ def test_run_command_without_a_client_reads_the_provider_from_the_env_file(
     assert code == 2
     assert "unknown provider 'carrier-pigeon'" in capsys.readouterr().err
     assert not (tmp_path / "runs").exists()
+
+
+def test_run_command_last_line_is_the_decision_with_score_rules_and_status(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = _run(tmp_path, "--as-of", "2026-12-03")
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert code == 0
+    assert (
+        last == "DECISION approve | score 0.10, approve band | rules fired: none | status: decided"
+    )
+
+
+def test_run_command_decision_line_of_a_failed_step_names_the_rule_and_has_no_score(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    replies = raw_replies(CASE)
+    replies["risk_scoring"] = [{"data": {"factors": []}}, {"data": {"factors": []}}]
+
+    code = _run(tmp_path, llm=fake_from(replies))
+
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 0
+    assert lines[3].split()[:2] == ["risk_scoring", "failed"]
+    assert lines[-1] == ("DECISION refer | no score | rules fired: R5 | status: needs_human_review")
