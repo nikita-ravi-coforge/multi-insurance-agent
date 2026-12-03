@@ -8,7 +8,8 @@ Each case has an append-only ledger. Agents read a narrow view of the case and r
 proposal; only the gatekeeper can commit it. Rules, score bands and arithmetic are code
 that reads `config/underwriting_rules.yaml`. The design is in `docs/state-design.md`.
 
-Status: scaffold only. The pipeline is built phase by phase; see the pull requests.
+Status: the pipeline runs end to end with retry, fallback and escalation. Later phases
+add feature flags, the remaining cases and the cost report; see the pull requests.
 
 ## Install
 
@@ -48,8 +49,31 @@ python -m casefile trace runs/APP-1001.jsonl --json
 - `trace` prints what each agent received and produced, with duration and tokens, rebuilt
   from the ledger. `--json` prints the same entries in the course trace format.
 - A case closes as `decided` (approve or deny) or `needs_human_review` (refer).
-- Exit codes: 0 when the case reached a decision, 2 for unusable input or settings,
-  1 when a model call failed.
+- Exit codes: 0 when the run ended with a decision, including a referral after a failed
+  step; 2 for unusable input or settings; 3 when the provider rejected a request outright
+  (a configuration error; the case is still referred and the ledger is written).
+
+### Failure drills
+
+`--inject-fault STEP:KIND[:COUNT]` wraps the model client from outside and makes the named
+step's model calls fail. Nothing in the pipeline knows a fault is being injected.
+
+```
+python -m casefile run data/applications/APP-1004.json --as-of 2026-12-03 --runs-dir runs/drill-retry    --inject-fault risk_scoring:timeout:1
+python -m casefile run data/applications/APP-1004.json --as-of 2026-12-03 --runs-dir runs/drill-fallback --inject-fault risk_scoring:timeout:3
+python -m casefile run data/applications/APP-1004.json --as-of 2026-12-03 --runs-dir runs/drill-escalate --inject-fault risk_scoring:timeout
+python -m casefile run data/applications/APP-1004.json --as-of 2026-12-03 --runs-dir runs/drill-rejected --inject-fault risk_scoring:rejected
+```
+
+- Steps: `intake`, `enrichment`, `risk_scoring`, `recommendation`.
+- Kinds: `timeout`, `rate_limit`, `server_error`, `malformed_reply`, `rejected`.
+- With a count, that many calls fail and the next succeeds. Without one, every call fails.
+- When every attempt fails the step is recorded as failed, rule R5 fires, the decision is
+  `refer`, the status is `needs_human_review` and no score exists. Later steps do not run.
+  The last line names the step and counts the attempts per model.
+- `rejected` stands for a bad key or an unknown model id. It is tried once, never retried.
+- Lookup data that cannot be read (missing file, invalid JSON) fails the enrichment step
+  the same way. It is not retried, and nothing is guessed in its place.
 
 To see a run without calling a model, replay a case on its scripted replies:
 
