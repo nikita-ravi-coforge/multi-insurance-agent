@@ -4,6 +4,7 @@ import pytest
 
 from casefile.llm.fake import FakeLLM, Scripted
 from casefile.llm.port import LLMRequest, LLMTimeout, Message
+from casefile.llm.resilient import Resilient, Route
 from casefile.tracing import Tracer
 
 
@@ -73,3 +74,63 @@ def test_tracer_start_forgets_the_calls_of_the_step_before() -> None:
     tracer.complete(_request("enrichment"))
 
     assert tracer.measured()["tokens_used"] == {"input": 100, "output": 20, "total": 120}
+
+
+# --- Over a retrying client: every attempt is a recorded model call --------------------
+
+
+def _retrying(*script: object, max_retries: int = 2) -> Tracer:
+    route = Route(FakeLLM({"intake": list(script)}), {"fast": "model-fast"})
+    client = Resilient(route, max_retries=max_retries, sleep=lambda _: None, timer=lambda: 0.0)
+    tracer = Tracer(client, timer=lambda: 0.0)
+    tracer.start()
+    return tracer
+
+
+def test_tracer_over_a_retrying_client_records_the_failed_attempt_and_the_one_that_answered() -> (
+    None
+):
+    tracer = _retrying(LLMTimeout("no answer"), Scripted("ok", 100, 20, "model-fast"))
+
+    tracer.complete(_request())
+
+    assert tracer.measured()["model_calls"] == [
+        {
+            "model": "model-fast",
+            "role": "primary",
+            "attempt": 1,
+            "waited_ms": 0,
+            "duration_ms": 0,
+            "error": "LLMTimeout: no answer",
+        },
+        {
+            "model": "model-fast",
+            "role": "primary",
+            "attempt": 2,
+            "waited_ms": 500,
+            "duration_ms": 0,
+            "input_tokens": 100,
+            "output_tokens": 20,
+        },
+    ]
+
+
+def test_tracer_over_a_retrying_client_counts_only_the_tokens_of_the_answer() -> None:
+    tracer = _retrying(LLMTimeout("no answer"), Scripted("ok", 100, 20, "model-fast"))
+
+    tracer.complete(_request())
+
+    assert tracer.measured()["tokens_used"] == {"input": 100, "output": 20, "total": 120}
+
+
+def test_tracer_when_every_attempt_fails_records_each_one_and_raises_the_last_error() -> None:
+    tracer = _retrying(LLMTimeout("a"), LLMTimeout("b"), max_retries=1)
+
+    with pytest.raises(LLMTimeout, match="b"):
+        tracer.complete(_request())
+
+    calls = tracer.measured()["model_calls"]
+    assert [(c["attempt"], c["error"]) for c in calls] == [
+        (1, "LLMTimeout: a"),
+        (2, "LLMTimeout: b"),
+    ]
