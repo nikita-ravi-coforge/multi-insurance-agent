@@ -56,17 +56,28 @@ def _unwrapped(client: LLMClient) -> LLMClient:
 def compose(
     settings: Settings,
     primary: LLMClient,
+    fallback: LLMClient | None = None,
     *,
     wrap: Wrap = _unwrapped,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Resilient:
-    """The retry layer around a bare client. `wrap` goes between them (fault injection)."""
+    """Retry and fallback around bare clients. `wrap` goes around each (fault injection)."""
     models = {"fast": settings.model_fast, "strong": settings.model_strong}
-    return Resilient(Route(wrap(primary), models), max_retries=settings.max_retries, sleep=sleep)
+    others = {"fast": settings.fallback_model_fast, "strong": settings.fallback_model_strong}
+    return Resilient(
+        Route(wrap(primary), models),
+        Route(wrap(fallback), others) if fallback is not None else None,
+        max_retries=settings.max_retries,
+        sleep=sleep,
+        # A rejected request is a configuration error on its provider; another provider
+        # has its own configuration and may still answer.
+        fallback_on_rejection=settings.fallback_provider != settings.provider,
+    )
 
 
 def build_client(
     settings: Settings, *, wrap: Wrap = _unwrapped, sleep: Callable[[float], None] = time.sleep
 ) -> LLMClient:
-    """What the pipeline is given: the configured adapter inside the retry layer."""
-    return compose(settings, build_adapter(settings), wrap=wrap, sleep=sleep)
+    """What the pipeline is given: the configured adapters inside the retry layer."""
+    adapters = (build_adapter(settings), build_fallback_adapter(settings))
+    return compose(settings, *adapters, wrap=wrap, sleep=sleep)

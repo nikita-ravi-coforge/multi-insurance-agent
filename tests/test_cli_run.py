@@ -108,7 +108,7 @@ def test_run_command_unreadable_application_exits_two_with_a_clear_message(
 def test_run_command_model_error_exits_one_and_says_which_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code = _run(tmp_path, llm=FakeLLM({"intake": [LLMTimeout("no answer in 30 s")] * 3}))
+    code = _run(tmp_path, llm=FakeLLM({"intake": [LLMTimeout("no answer in 30 s")] * 4}))
 
     captured = capsys.readouterr()
     assert code == 1

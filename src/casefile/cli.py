@@ -53,7 +53,7 @@ def _client(args: argparse.Namespace, fault: Fault | None) -> LLMClient:
     settings = load_settings(os.environ, CONFIG_DIR / "models.yaml")
     if args.llm is None:
         return build_client(settings, wrap=wrap, sleep=args.sleep)
-    return compose(settings, args.llm, wrap=wrap, sleep=args.sleep)
+    return compose(settings, args.llm, args.llm, wrap=wrap, sleep=args.sleep)
 
 
 def _summary(outcome: CaseOutcome, ledger_path: Path) -> str:

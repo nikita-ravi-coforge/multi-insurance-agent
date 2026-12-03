@@ -1,8 +1,12 @@
-"""Retry with backoff around any `LLMClient`. Knows the five neutral errors and no provider.
+"""Retry, backoff and fallback around any `LLMClient`. Knows the five neutral errors and
+no provider.
 
-A timeout, a rate limit, a server error or an unusable reply is tried again after a wait
-that doubles each time. A rejected request is a configuration error and is never tried
-again. Every attempt is recorded on the reply, or on the error that is finally raised.
+A timeout, a rate limit, a server error or an unusable reply is tried again on the
+primary after a wait that doubles each time. When the primary has run out of retries the
+fallback, if there is one, gets a single attempt. A rejected request is a configuration
+error: it is never tried again, and goes to the fallback only when told that the fallback
+is on another provider. Every attempt is recorded on the reply, or on the error that is
+finally raised.
 """
 
 import time
@@ -17,6 +21,7 @@ from casefile.llm.port import (
     LLMRateLimited,
     LLMReply,
     LLMRequest,
+    LLMRequestRejected,
     LLMServerError,
     LLMTimeout,
     Message,
@@ -47,31 +52,48 @@ def _corrected(request: LLMRequest, error: LLMError) -> LLMRequest:
 
 
 class Resilient:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - keyword-only options, each with a default
         self,
         primary: Route,
+        fallback: Route | None = None,
         *,
         max_retries: int,
         sleep: Callable[[float], None] = time.sleep,
         timer: Callable[[], float] = time.perf_counter,
+        fallback_on_rejection: bool = False,
     ) -> None:
-        self._primary = primary
+        self._routes = {"primary": primary, "fallback": fallback}
         self._max_retries = max_retries
         self._sleep = sleep
         self._timer = timer
+        self._fallback_on_rejection = fallback_on_rejection
 
     def complete(self, request: LLMRequest) -> LLMReply:
         attempts: list[Attempt] = []
+        result = self._on_primary(request, attempts)
+        if isinstance(result, LLMError) and self._may_fall_back(result):
+            again = _corrected(request, result)
+            result = self._attempt("fallback", again, 0.0, attempts)
+        if isinstance(result, LLMReply):
+            return replace(result, attempts=tuple(attempts))
+        result.attempts = tuple(attempts)
+        raise result
+
+    def _on_primary(self, request: LLMRequest, attempts: list[Attempt]) -> LLMReply | LLMError:
+        """Up to 1 + max_retries attempts. Stops early on a reply or a non-retryable error."""
         current = request
         for number in range(1 + self._max_retries):
-            result = self._attempt(self._primary, current, self._wait(number), attempts)
-            if isinstance(result, LLMReply):
-                return replace(result, attempts=tuple(attempts))
+            result = self._attempt("primary", current, self._wait(number), attempts)
             if not isinstance(result, _RETRYABLE):
                 break
             current = _corrected(request, result)
-        result.attempts = tuple(attempts)
-        raise result
+        return result
+
+    def _may_fall_back(self, error: LLMError) -> bool:
+        if self._routes["fallback"] is None:
+            return False
+        rejected = isinstance(error, LLMRequestRejected)
+        return isinstance(error, _RETRYABLE) or (rejected and self._fallback_on_rejection)
 
     def _wait(self, number: int) -> float:
         """Back off before attempt `number` (counted from 0). The first attempt never waits."""
@@ -82,11 +104,12 @@ class Resilient:
         return seconds
 
     def _attempt(
-        self, route: Route, request: LLMRequest, waited: float, attempts: list[Attempt]
+        self, role: str, request: LLMRequest, waited: float, attempts: list[Attempt]
     ) -> LLMReply | LLMError:
         """One call. The outcome is returned, not raised, and recorded either way."""
+        route = self._routes[role]
         began = self._timer()
-        seen = {"role": "primary", "model": route.models[request.tier], "waited_ms": _ms(waited)}
+        seen = {"role": role, "model": route.models[request.tier], "waited_ms": _ms(waited)}
         try:
             reply = route.client.complete(request)
         except LLMError as error:
@@ -94,5 +117,6 @@ class Resilient:
             took = _ms(self._timer() - began)
             attempts.append(Attempt(**seen, error=failed, duration_ms=took))
             return error
-        attempts.append(Attempt(**seen, error=None, duration_ms=_ms(self._timer() - began)))
+        took = _ms(self._timer() - began)
+        attempts.append(Attempt(**seen | {"model": reply.model}, error=None, duration_ms=took))
         return reply
