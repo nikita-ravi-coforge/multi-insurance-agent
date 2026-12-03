@@ -1,0 +1,19 @@
+[
+  {
+    "input_tokens": 2200,
+    "output_tokens": 130,
+    "model": "scripted-strong",
+    "data": {
+      "decision": "refer",
+      "rationale": "The applicant reported no prior claims but the claims lookup found one, and the score falls in the refer band. An underwriter should confirm the claims history.",
+      "rule_ids": [
+        "R1",
+        "R3"
+      ],
+      "fact_ids": [
+        "f-023",
+        "f-019"
+      ]
+    }
+  }
+]

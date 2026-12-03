@@ -1,0 +1,92 @@
+[
+  {
+    "input_tokens": 3090,
+    "output_tokens": 445,
+    "model": "scripted-fast",
+    "data": {
+      "facts": [
+        {
+          "field": "business_name",
+          "value": "Paper Lantern Books",
+          "status": "self_reported"
+        },
+        {
+          "field": "business_type",
+          "value": "retail",
+          "status": "self_reported"
+        },
+        {
+          "field": "years_in_operation",
+          "value": 12,
+          "status": "self_reported"
+        },
+        {
+          "field": "address.street",
+          "value": "7 Wren Lane",
+          "status": "self_reported"
+        },
+        {
+          "field": "address.city",
+          "value": "Fernbrook",
+          "status": "self_reported"
+        },
+        {
+          "field": "address.state",
+          "value": "NJ",
+          "status": "self_reported"
+        },
+        {
+          "field": "address.zip",
+          "value": "08803",
+          "status": "self_reported"
+        },
+        {
+          "field": "year_built",
+          "value": 1962,
+          "status": "self_reported"
+        },
+        {
+          "field": "construction_type",
+          "value": "frame",
+          "status": "self_reported"
+        },
+        {
+          "field": "has_sprinklers",
+          "value": false,
+          "status": "self_reported"
+        },
+        {
+          "field": "has_alarm",
+          "value": true,
+          "status": "self_reported"
+        },
+        {
+          "field": "cooking_on_premises",
+          "value": false,
+          "status": "self_reported"
+        },
+        {
+          "field": "kitchen_suppression",
+          "value": false,
+          "status": "self_reported"
+        },
+        {
+          "field": "building_limit",
+          "value": 250000,
+          "status": "self_reported"
+        },
+        {
+          "field": "contents_limit",
+          "value": 120000,
+          "status": "self_reported"
+        },
+        {
+          "field": "prior_claims_count",
+          "value": 0,
+          "status": "self_reported"
+        }
+      ],
+      "injection_flagged": false
+    }
+  }
+]

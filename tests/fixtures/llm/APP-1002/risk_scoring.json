@@ -1,0 +1,32 @@
+[
+  {
+    "input_tokens": 3600,
+    "output_tokens": 150,
+    "model": "scripted-strong",
+    "data": {
+      "factors": [
+        {
+          "factor_id": "F_PRIOR_CLAIM",
+          "weight": 0.1,
+          "fact_ids": [
+            "f-023"
+          ]
+        },
+        {
+          "factor_id": "F_NO_SPRINKLERS",
+          "weight": 0.12,
+          "fact_ids": [
+            "f-019"
+          ]
+        },
+        {
+          "factor_id": "F_FRAME_CONSTRUCTION",
+          "weight": 0.08,
+          "fact_ids": [
+            "f-018"
+          ]
+        }
+      ]
+    }
+  }
+]

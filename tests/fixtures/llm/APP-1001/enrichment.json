@@ -1,0 +1,14 @@
+[
+  {
+    "input_tokens": 1920,
+    "output_tokens": 220,
+    "model": "scripted-fast",
+    "tool_calls": [
+      {"id": "call-1", "name": "property_record", "arguments": {"street": "14 Alder Street", "zip": "08801"}},
+      {"id": "call-2", "name": "claims_history", "arguments": {"street": "14 Alder Street", "zip": "08801"}},
+      {"id": "call-3", "name": "location_hazard", "arguments": {"zip": "08801"}}
+    ]
+  },
+  {"input_tokens": 2460, "output_tokens": 20, "model": "scripted-fast", "text": "All three lookups are done."},
+  {"input_tokens": 1930, "output_tokens": 15, "model": "scripted-fast", "data": {"conflicting_fields": []}}
+]

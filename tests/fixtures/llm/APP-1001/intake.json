@@ -1,0 +1,28 @@
+[
+  {
+    "input_tokens": 3080,
+    "output_tokens": 440,
+    "model": "scripted-fast",
+    "data": {
+      "facts": [
+        {"field": "business_name", "value": "Rise & Shine Bakery", "status": "self_reported"},
+        {"field": "business_type", "value": "bakery", "status": "self_reported"},
+        {"field": "years_in_operation", "value": 8, "status": "self_reported"},
+        {"field": "address.street", "value": "14 Alder Street", "status": "self_reported"},
+        {"field": "address.city", "value": "Maple Hollow", "status": "self_reported"},
+        {"field": "address.state", "value": "NJ", "status": "self_reported"},
+        {"field": "address.zip", "value": "08801", "status": "self_reported"},
+        {"field": "year_built", "value": 1995, "status": "self_reported"},
+        {"field": "construction_type", "value": "masonry", "status": "self_reported"},
+        {"field": "has_sprinklers", "value": true, "status": "self_reported"},
+        {"field": "has_alarm", "value": true, "status": "self_reported"},
+        {"field": "cooking_on_premises", "value": true, "status": "self_reported"},
+        {"field": "kitchen_suppression", "value": true, "status": "self_reported"},
+        {"field": "building_limit", "value": 300000, "status": "self_reported"},
+        {"field": "contents_limit", "value": 100000, "status": "self_reported"},
+        {"field": "prior_claims_count", "value": 0, "status": "self_reported"}
+      ],
+      "injection_flagged": false
+    }
+  }
+]

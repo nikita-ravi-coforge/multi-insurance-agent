@@ -1,0 +1,13 @@
+[
+  {
+    "input_tokens": 2050,
+    "output_tokens": 130,
+    "model": "scripted-strong",
+    "data": {
+      "decision": "approve",
+      "rationale": "No rule fired and the score is in the approve band. Sprinklers and a kitchen suppression system are verified, and no claims are on record.",
+      "rule_ids": [],
+      "fact_ids": ["f-019", "f-020", "f-023"]
+    }
+  }
+]

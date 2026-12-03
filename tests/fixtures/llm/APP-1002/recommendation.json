@@ -1,0 +1,21 @@
+[
+  {
+    "input_tokens": 2200,
+    "output_tokens": 130,
+    "model": "scripted-strong",
+    "data": {
+      "decision": "deny",
+      "rationale": "Two knock-out rules fired: cooking takes place with no kitchen suppression system on record, and the last inspection failed with violations still open.",
+      "rule_ids": [
+        "K1",
+        "K2"
+      ],
+      "fact_ids": [
+        "f-012",
+        "f-020",
+        "f-021",
+        "f-022"
+      ]
+    }
+  }
+]

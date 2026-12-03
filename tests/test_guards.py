@@ -98,3 +98,16 @@ def test_leak_scan_catches_a_planted_leak_in_a_prompt(
     root = _plant(tmp_path, "prompts/intake.md", f"{text}\n")
 
     assert len(names_in_text([root / "prompts"], pattern)) == 1
+
+
+def test_leak_scan_skips_the_package_metadata_that_installing_generates(tmp_path: Path) -> None:
+    # `pip install -e .` writes src/<name>.egg-info/SOURCES.txt, a list of every file in
+    # the project including the tests. It is generated and git-ignored, not pipeline source.
+    metadata = tmp_path / "casefile.egg-info"
+    metadata.mkdir()
+    (metadata / "SOURCES.txt").write_text("tests/test_golden_cases.py\n")
+    (tmp_path / "module.py").write_text('open("golden/expectations.yaml")\n')
+
+    found = names_in_text([tmp_path], GOLDEN)
+
+    assert found == ['module.py:1: open("golden/expectations.yaml")']
