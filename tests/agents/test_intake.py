@@ -280,3 +280,17 @@ def test_intake_agent_live_model_returns_a_proposal_the_gatekeeper_commits(
     assert values["has_sprinklers"] is True
     # Both application names that differ from the canonical field names are mapped.
     assert (values["prior_claims_count"], values["kitchen_suppression"]) == (1, False)
+
+
+def test_intake_agent_request_carries_the_form_keys_each_field_is_also_called(
+    rulebook: Rulebook,
+) -> None:
+    _, view = _case(rulebook)
+    llm = FakeLLM({"intake": [_reply()]})
+
+    intake_agent(view, llm=llm)
+
+    sent = json.loads(llm.requests[0].messages[0].content.split("\n", 1)[1])
+    by_name = {spec["name"]: spec for spec in sent["fields"]}
+    assert by_name["kitchen_suppression"]["also_called"] == ["has_fire_suppression"]
+    assert by_name["has_alarm"]["also_called"] == []

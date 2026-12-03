@@ -1,5 +1,6 @@
 import pytest
 
+from casefile.facts import APPLICATION_ALIASES
 from casefile.gatekeeper import submit
 from casefile.ledger import project
 from casefile.rulebook import Rulebook
@@ -172,3 +173,21 @@ def test_intake_view_leaves_out_the_application_id_so_no_model_sees_a_case_id(
 
     assert view.application == {"business_name": "Test Co", "notes": "n"}
     assert "CASE-77" not in view.model_dump_json()
+
+
+def test_intake_view_tells_the_model_which_form_keys_supply_a_field_under_another_name(
+    rulebook: Rulebook,
+) -> None:
+    view = _view(an_open_ledger({"business_name": "Test Co"}), rulebook, "intake")
+
+    also_called = {spec.name: spec.also_called for spec in view.fields}
+    assert also_called["kitchen_suppression"] == ["has_fire_suppression"]
+    assert also_called["prior_claims_count"] == ["prior_claims_reported"]
+    assert {name for name, keys in also_called.items() if keys} == set(APPLICATION_ALIASES.values())
+
+
+def test_intake_view_lists_every_alias_in_the_table_exactly_once(rulebook: Rulebook) -> None:
+    view = _view(an_open_ledger({"business_name": "Test Co"}), rulebook, "intake")
+
+    listed = sorted(key for spec in view.fields for key in spec.also_called)
+    assert listed == sorted(APPLICATION_ALIASES)
