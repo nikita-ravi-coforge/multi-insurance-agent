@@ -247,11 +247,11 @@ def _attempt_line(number: int, call: dict[str, JsonValue]) -> str:
     who = (
         f"{call.get('role', '-'):<9} {call.get('model', '-'):<18} attempt {call.get('attempt', 1)}"
     )
+    start = f"    {number}  {who}  waited {call.get('waited_ms', 0):>5,} ms"
     if "error" in call:
-        return _cut(f"    {number}  {who}  failed  {call['error']}")
+        return _cut(f"{start}  failed  {call['error']}")
     used = f"{call['input_tokens']:,} in + {call['output_tokens']:,} out"
-    waited = f", waited {call['waited_ms']:,} ms" if call.get("waited_ms") else ""
-    return _cut(f"    {number}  {who}  ok      {used}{waited}")
+    return _cut(f"{start}  ok      {used}")
 
 
 def attempt_lines(entry: TraceEntry) -> list[str]:
