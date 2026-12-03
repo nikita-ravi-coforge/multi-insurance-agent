@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from casefile.facts import FactValue
+from casefile.llm.port import ToolSpec
+from casefile.lookups.catalog import TOOLS, tool_spec
 from casefile.lookups.transform import claims_values, hazard_values, property_values, record_key
 from casefile.schemas import LookupResult
 
@@ -20,6 +22,9 @@ class Lookups:
             "claims_history": partial(claims_values, as_of=as_of, lookback_years=lookback_years),
             "location_hazard": hazard_values,
         }
+
+    def tool_specs(self) -> list[ToolSpec]:
+        return [tool_spec(name) for name in TOOLS]
 
     def call(self, tool: str, arguments: dict[str, Any]) -> LookupResult:
         record = self._records(tool).get(record_key(arguments))
