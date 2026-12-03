@@ -5,6 +5,7 @@ the fault-drill skill: the run returns, the attempts match the configured limit,
 grows, every attempt is in the ledger, and nothing is guessed.
 """
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from casefile.ledger import Event
 from casefile.llm import registry
 from casefile.llm.fake import FaultInjector, parse_fault
 from casefile.llm.settings import Settings, load_settings
+from casefile.lookups import Lookups
 from casefile.pipeline import CaseOutcome, run_case
 from casefile.rulebook import Rulebook
 from casefile.tracing import TraceEntry, trace_entries
@@ -221,3 +223,47 @@ def test_drill_any_step_failing_for_good_refers_and_names_that_step(
     record = outcome.record
     assert (record.decision, record.failed_step) == ("refer", step)
     assert _of(outcome, "step_failed")[0].data["step"] == step
+
+
+# --- Lookup data that cannot be read: handled the same way ------------------------------
+
+
+def _unreadable_lookup_run(rulebook: Rulebook, tmp_path: Path) -> CaseOutcome:
+    for name in ("property_record", "location_hazard"):
+        (tmp_path / f"{name}.json").write_text(
+            (REPO_ROOT / "data/lookups" / f"{name}.json").read_text()
+        )
+    (tmp_path / "claims_history.json").write_text("{cut off")
+    lookups = Lookups(tmp_path, as_of=AS_OF, lookback_years=rulebook.claims_lookback_years)
+    return run_case(
+        application(CASE),
+        llm=fake_from(raw_replies(CASE)),
+        lookups=lookups,
+        rulebook=rulebook,
+        as_of=AS_OF,
+    )
+
+
+def test_drill_unreadable_lookup_data_fails_enrichment_and_refers_under_r5(
+    rulebook: Rulebook, tmp_path: Path
+) -> None:
+    outcome = _unreadable_lookup_run(rulebook, tmp_path)
+
+    record = outcome.record
+    assert (record.decision, record.status, record.score) == ("refer", "needs_human_review", None)
+    assert [rule.rule_id for rule in record.fired_rules] == ["R5"]
+    assert record.failed_step == "enrichment"
+
+
+def test_drill_unreadable_lookup_data_is_recorded_as_a_lookup_failure_with_no_guessed_facts(
+    rulebook: Rulebook, tmp_path: Path
+) -> None:
+    outcome = _unreadable_lookup_run(rulebook, tmp_path)
+
+    failed = _of(outcome, "step_failed")[0].data
+    assert (failed["step"], failed["kind"]) == ("enrichment", "lookup")
+    assert failed["error"].startswith("LookupUnavailable: ")
+    assert "claims_history" in failed["error"]
+    assert not [fact for fact in outcome.record.facts if fact.field.startswith("lookup.")]
+    assert [e.data["step"] for e in _of(outcome, "step_started")] == ["intake", "enrichment"]
+    assert _entry(outcome, "enrichment").errors[-1] == f"step failed: {failed['error']}"

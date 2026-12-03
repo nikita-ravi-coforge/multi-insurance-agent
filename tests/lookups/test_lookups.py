@@ -11,6 +11,7 @@ from casefile.lookups import (
     InvalidLookupArguments,
     LookupCallError,
     Lookups,
+    LookupUnavailable,
     UnknownLookupTool,
 )
 from casefile.lookups.transform import window_start
@@ -264,3 +265,41 @@ def test_window_start_is_the_same_calendar_day_the_lookback_earlier(
     as_of: date, start: date
 ) -> None:
     assert window_start(as_of, 5) == start
+
+
+# --- Lookup data that cannot be read ----------------------------------------------------
+
+
+def _lookups_with(tmp_path: Path, tool: str, content: str | None) -> Lookups:
+    if content is not None:
+        (tmp_path / f"{tool}.json").write_text(content)
+    return Lookups(tmp_path, as_of=AS_OF, lookback_years=5)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [None, "{not json", '{"entries": {}}', "[]", '{"records": []}'],
+    ids=["file missing", "not json", "no records key", "not an object", "records not a mapping"],
+)
+def test_lookup_data_that_cannot_be_read_raises_lookup_unavailable_naming_the_tool(
+    tmp_path: Path, content: str | None
+) -> None:
+    lookups = _lookups_with(tmp_path, "claims_history", content)
+
+    with pytest.raises(LookupUnavailable, match="claims_history") as raised:
+        lookups.call("claims_history", ADDRESS)
+
+    assert raised.value.tool == "claims_history"
+
+
+def test_lookup_unavailable_is_not_a_call_error_so_it_is_never_handed_to_the_model() -> None:
+    assert not issubclass(LookupUnavailable, LookupCallError)
+
+
+def test_lookup_unavailable_does_not_put_file_contents_in_its_message(tmp_path: Path) -> None:
+    lookups = _lookups_with(tmp_path, "claims_history", '{"secret": "5 Juniper Row"')
+
+    with pytest.raises(LookupUnavailable) as raised:
+        lookups.call("claims_history", ADDRESS)
+
+    assert "Juniper" not in str(raised.value)
