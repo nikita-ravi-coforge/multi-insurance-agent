@@ -22,7 +22,7 @@ from casefile.llm.port import (
 from casefile.llm.settings import Settings, SettingsError
 
 PROVIDER = "anthropic"
-_REJECTED = (400, 401, 403)  # the request itself is wrong; never retried
+_REJECTED = (400, 401, 403, 404)  # the request itself is wrong; never retried
 _CAPABILITY_TIMEOUT_S = 5.0
 
 # What each model accepts for `thinking`, looked up once per process and only when a

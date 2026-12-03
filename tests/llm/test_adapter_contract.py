@@ -166,7 +166,7 @@ def test_adapter_tool_turn_from_another_provider_is_rebuilt_from_neutral_fields(
         ("bad_request", LLMRequestRejected),
         ("unauthorized", LLMRequestRejected),
         ("forbidden", LLMRequestRejected),
-        ("not_found", LLMServerError),
+        ("not_found", LLMRequestRejected),
     ],
 )
 def test_adapter_provider_error_becomes_a_neutral_error(

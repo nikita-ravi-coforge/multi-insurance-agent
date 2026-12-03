@@ -56,6 +56,10 @@ while keeping the benefit.
 | `risk_scoring_agent` | Facts and their statuses; the factor catalog from the rulebook. No free text. | Chosen factors, each with a weight inside its allowed range and the fact ids that justify it |
 | `recommendation_agent` | Score and band (computed in code), fired rules, factors, conflicts, flags | A proposed decision and a rationale citing rule ids and fact ids |
 
+The brief describes `intake_agent(raw_application)`; here the agent receives an `IntakeView`
+that wraps the raw application unchanged, so every agent has the same call shape:
+`<name>_agent(view, *, llm, feedback=())`, with `lookups` added for enrichment.
+
 Between risk scoring and recommendation, code sums the score, applies the bands and
 evaluates the knock-out and refer rules. After the recommendation, code applies the
 decision precedence and can move the decision toward caution only.
