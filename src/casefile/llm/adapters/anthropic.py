@@ -11,6 +11,7 @@ from casefile.llm.port import (
     LLMRateLimited,
     LLMReply,
     LLMRequest,
+    LLMRequestRejected,
     LLMServerError,
     LLMTimeout,
     Message,
@@ -21,6 +22,16 @@ from casefile.llm.port import (
 from casefile.llm.settings import Settings, SettingsError
 
 PROVIDER = "anthropic"
+_REJECTED = (400, 401, 403)  # the request itself is wrong; never retried
+_CAPABILITY_TIMEOUT_S = 5.0
+
+# What each model accepts for `thinking`, looked up once per process and only when a
+# real adapter is used. Keyed by base URL and model.
+_capabilities: dict[tuple[str | None, str], Any] = {}
+
+
+def clear_capability_cache() -> None:
+    _capabilities.clear()
 
 
 def _assistant_content(message: Message) -> object:
@@ -85,6 +96,8 @@ def _neutral_error(error: anthropic.APIError) -> LLMError:
         return LLMTimeout(str(error))
     if isinstance(error, anthropic.RateLimitError):
         return LLMRateLimited(str(error))
+    if isinstance(error, anthropic.APIStatusError) and error.status_code in _REJECTED:
+        return LLMRequestRejected(f"status {error.status_code}: {error}")
     if isinstance(error, anthropic.APIStatusError):
         return LLMServerError(f"status {error.status_code}: {error}")
     return LLMServerError(str(error))
@@ -145,7 +158,6 @@ class AnthropicAdapter:
     def __init__(self, models: Mapping[str, str], settings: Settings, sdk: Any = None) -> None:  # noqa: ANN401
         self._models = dict(models)
         self._settings = settings
-        self._thinking: dict[str, dict[str, str]] = {}
         self._sdk = sdk or anthropic.Anthropic(
             timeout=settings.timeout_s,
             max_retries=0,  # retries live in llm/resilient.py only
@@ -158,15 +170,20 @@ class AnthropicAdapter:
             self._thinking_for(model)
 
     def _thinking_for(self, model: str) -> dict[str, str]:
-        if model not in self._thinking:
+        types = self._thinking_types(model)
+        return _thinking_parameter(model, self._settings.thinking, types)
+
+    def _thinking_types(self, model: str) -> Any:  # noqa: ANN401
+        key = (self._settings.base_url, model)
+        if key not in _capabilities:
             try:
-                types = self._sdk.models.retrieve(model).capabilities.thinking.types
+                info = self._sdk.models.retrieve(model, timeout=_CAPABILITY_TIMEOUT_S)
+                _capabilities[key] = info.capabilities.thinking.types
             except (anthropic.APIError, AttributeError) as error:
                 raise SettingsError(
                     f"cannot check which thinking settings {model} accepts: {error}"
                 ) from error
-            self._thinking[model] = _thinking_parameter(model, self._settings.thinking, types)
-        return self._thinking[model]
+        return _capabilities[key]
 
     def complete(self, request: LLMRequest) -> LLMReply:
         model = self._models[request.tier]

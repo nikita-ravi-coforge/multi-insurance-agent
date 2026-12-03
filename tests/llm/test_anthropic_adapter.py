@@ -100,7 +100,7 @@ def test_anthropic_capability_lookup_uses_a_short_timeout() -> None:
 
 def test_anthropic_validate_capability_lookup_failure_is_a_settings_error() -> None:
     sdk = StubSDK()
-    sdk.models.retrieve = lambda model: (_ for _ in ()).throw(H.error("connection"))
+    sdk.models.retrieve = lambda model, timeout: (_ for _ in ()).throw(H.error("connection"))
 
     with pytest.raises(SettingsError, match="small-1"):
         H.adapter(sdk).validate()
