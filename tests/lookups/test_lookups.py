@@ -3,6 +3,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from casefile.lookups import Lookups
 from casefile.schemas import LookupResult
 
@@ -55,3 +57,27 @@ def test_location_hazard_known_zip_returns_the_hazard_fields(tmp_path: Path) -> 
     assert result == LookupResult(
         tool="location_hazard", arguments={"zip": "99001"}, found=True, values=hazard
     )
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("property_record", {"street": "9 Nowhere Way", "zip": "99001"}),
+        ("claims_history", {"street": "5 Juniper Row", "zip": "99002"}),
+        ("location_hazard", {"zip": "99002"}),
+    ],
+    ids=["property_record", "claims_history", "location_hazard"],
+)
+def test_call_absent_key_is_not_found_with_no_values(
+    tmp_path: Path, tool: str, arguments: dict[str, str]
+) -> None:
+    lookups = _lookups(
+        tmp_path,
+        property_record={"5 juniper row|99001": PROPERTY},
+        claims_history={"5 juniper row|99001": {"claims": []}},
+        location_hazard={"99001": {}},
+    )
+
+    result = lookups.call(tool, arguments)
+
+    assert result == LookupResult(tool=tool, arguments=arguments, found=False, values={})
