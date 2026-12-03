@@ -10,6 +10,7 @@ from typing import Any
 from casefile.llm.fake import FakeLLM, Scripted
 from casefile.llm.port import ToolCall
 from casefile.lookups import Lookups
+from casefile.pipeline import CaseOutcome, run_case
 from casefile.rulebook import Rulebook
 from tests.builders import AS_OF, REPO_ROOT
 
@@ -46,3 +47,20 @@ def application(case_id: str) -> dict[str, Any]:
 def repository_lookups(rulebook: Rulebook) -> Lookups:
     """The mock lookup data in `data/lookups`, as of the date the golden cases use."""
     return Lookups(as_of=AS_OF, lookback_years=rulebook.claims_lookback_years)
+
+
+def run_scripted(
+    case_id: str,
+    rulebook: Rulebook,
+    *,
+    raw_application: dict[str, Any] | None = None,
+    llm: FakeLLM | None = None,
+) -> CaseOutcome:
+    """The case through the whole pipeline on its scripted replies, as of the golden date."""
+    return run_case(
+        raw_application or application(case_id),
+        llm=llm or scripted_llm(case_id),
+        lookups=repository_lookups(rulebook),
+        rulebook=rulebook,
+        as_of=AS_OF,
+    )
