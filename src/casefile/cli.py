@@ -83,10 +83,10 @@ def _summary(outcome: CaseOutcome, ledger_path: Path) -> str:
 
 
 _CONFIGURATION_ERROR = (
-    "configuration error: the provider rejected the {step} request ({error}). "
-    "It was not retried, because the same request would be rejected again. "
-    "Check the API key, the model ids and the provider in .env. "
-    "The case was referred for human review."
+    "configuration error: the provider rejected the {step} request ({error}).\n"
+    "  It was not retried, because the same request would be rejected again.\n"
+    "  Check the API key, the model ids and the provider in .env.\n"
+    "  The case was referred for human review."
 )
 
 
