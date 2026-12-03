@@ -10,13 +10,24 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from casefile.facts import INTAKE_FIELDS, Fact, FactStatus, FactValue, canonical_field, matches_kind
+from casefile.facts import (
+    INTAKE_FIELDS,
+    LOOKUP_FIELDS,
+    Fact,
+    FactStatus,
+    FactValue,
+    canonical_field,
+    lookup_field,
+    matches_kind,
+)
 from casefile.ledger import CaseRecord, Ledger, project
-from casefile.rulebook import Rulebook
+from casefile.rulebook import Rulebook, is_material_conflict
 from casefile.schemas import (
     AGENT_NAMES,
+    MAX_LOOKUP_CALLS,
     EnrichmentProposal,
     IntakeProposal,
+    LookupResult,
     Proposal,
     RecommendationProposal,
     RiskScoringProposal,
@@ -114,13 +125,71 @@ def _stamp_intake(
     return stamper.facts, {}
 
 
+# --- Enrichment ------------------------------------------------------------------------
+
+
+def _lookup_problems(lookup: LookupResult) -> list[str]:
+    owned = LOOKUP_FIELDS[lookup.tool]
+    if not lookup.found:
+        return [f"{lookup.tool} was not found but has values"] if lookup.values else []
+    reasons = [
+        f"{lookup.tool} may not write field {field!r}"
+        for field in lookup.values
+        if field not in owned
+    ]
+    reasons += [
+        f"{field} from {lookup.tool} must be a {owned[field]} value, got {value!r}"
+        for field, value in lookup.values.items()
+        if field in owned and not matches_kind(value, owned[field])
+    ]
+    return reasons
+
+
+def _check_enrichment(
+    record: CaseRecord, rulebook: Rulebook, proposal: EnrichmentProposal
+) -> list[str]:
+    reasons = []
+    if len(proposal.lookups) > MAX_LOOKUP_CALLS:
+        reasons.append(f"at most {MAX_LOOKUP_CALLS} lookup calls are allowed per case")
+    for lookup in proposal.lookups:
+        reasons += _lookup_problems(lookup)
+    return reasons
+
+
+def _lookup_status(record: CaseRecord, rulebook: Rulebook, field: str, value: FactValue) -> str:
+    """Whether a looked-up value confirms or contradicts what the applicant stated."""
+    stated = record.current.get(field)
+    if stated is None or stated.status is not FactStatus.SELF_REPORTED:
+        return "verified"
+    conflict = is_material_conflict(rulebook, field, stated.value, value)
+    return "conflicting" if conflict else "verified"
+
+
+def _stamp_enrichment(
+    record: CaseRecord, rulebook: Rulebook, proposal: EnrichmentProposal
+) -> tuple[list[Fact], dict[str, Any]]:
+    stamper = _Stamper(record, AGENT_NAMES["enrichment"])
+    last = {lookup.tool: lookup for lookup in proposal.lookups}  # a repeated tool: last wins
+    found = [lookup for lookup in last.values() if lookup.found]
+    values = [
+        (lookup.tool, field, value) for lookup in found for field, value in lookup.values.items()
+    ]
+    for tool, field, value in values:
+        stamper.add(field, value, _lookup_status(record, rulebook, field, value), tool)
+    for tool in LOOKUP_FIELDS:
+        if tool not in last or not last[tool].found:
+            stamper.add(lookup_field(tool), None, "missing", tool)
+    conflicts = [f.field for f in stamper.facts if f.status is FactStatus.CONFLICTING]
+    return stamper.facts, {"conflicts": conflicts}
+
+
 # --- Submit ----------------------------------------------------------------------------
 
 Check = Callable[[CaseRecord, Rulebook, Any], list[str]]
 Stamp = Callable[[CaseRecord, Rulebook, Any], tuple[list[Fact], dict[str, Any]]]
 
-_CHECKS: dict[str, Check] = {"intake": _check_intake}
-_STAMPS: dict[str, Stamp] = {"intake": _stamp_intake}
+_CHECKS: dict[str, Check] = {"intake": _check_intake, "enrichment": _check_enrichment}
+_STAMPS: dict[str, Stamp] = {"intake": _stamp_intake, "enrichment": _stamp_enrichment}
 
 
 def _reasons(record: CaseRecord, rulebook: Rulebook, step: str, proposal: Proposal) -> list[str]:
