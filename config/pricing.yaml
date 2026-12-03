@@ -1,0 +1,22 @@
+# USD per million tokens, keyed by model id, so cost follows whatever model ran.
+# A model that is not listed here is reported with cost_usd: null.
+# Copied from the official pricing page on the date below. Never fill from memory.
+
+checked_on: 2026-12-03
+source_url: https://platform.claude.com/docs/en/about-claude/pricing
+
+models:
+  claude-haiku-5-5:
+    input_per_mtok: 0.10
+    output_per_mtok: 0.50
+    # A request whose prompt is over this many input tokens pays the higher prices.
+    long_prompt:
+      over_input_tokens: 100000
+      input_per_mtok: 0.50
+      output_per_mtok: 2.50
+  claude-sonnet-5-5:
+    input_per_mtok: 2.00
+    output_per_mtok: 10.00
+  claude-opus-5-5:
+    input_per_mtok: 4.00
+    output_per_mtok: 20.00
