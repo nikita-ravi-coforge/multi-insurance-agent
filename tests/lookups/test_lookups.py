@@ -81,3 +81,43 @@ def test_call_absent_key_is_not_found_with_no_values(
     result = lookups.call(tool, arguments)
 
     assert result == LookupResult(tool=tool, arguments=arguments, found=False, values={})
+
+
+def _claim(day: str, cause: str = "water") -> dict[str, Any]:
+    return {"date": day, "cause": cause, "amount_paid_usd": 1000}
+
+
+@pytest.mark.parametrize(
+    ("claims", "prior", "fire"),
+    [
+        ([], 0, 0),
+        ([_claim("2021-12-03")], 1, 0),
+        ([_claim("2021-12-02")], 0, 0),
+        ([_claim("2026-12-03")], 1, 0),
+        ([_claim("2026-12-04")], 0, 0),
+        ([_claim("2024-05-01", "fire"), _claim("2023-01-09"), _claim("2025-07-30", "fire")], 3, 2),
+        ([_claim("2019-06-15", "fire"), _claim("2022-03-01", "fire")], 1, 1),
+    ],
+    ids=[
+        "no_claims",
+        "exactly_five_years_back_is_inside",
+        "one_day_older_is_outside",
+        "on_the_as_of_date_is_inside",
+        "after_the_as_of_date_is_outside",
+        "fire_claims_counted_separately",
+        "fire_claim_outside_the_window_not_counted",
+    ],
+)
+def test_claims_history_counts_only_claims_inside_the_lookback_window(
+    tmp_path: Path, claims: list[dict[str, Any]], prior: int, fire: int
+) -> None:
+    lookups = _lookups(tmp_path, claims_history={"5 juniper row|99001": {"claims": claims}})
+
+    result = lookups.call("claims_history", ADDRESS)
+
+    assert result == LookupResult(
+        tool="claims_history",
+        arguments=ADDRESS,
+        found=True,
+        values={"prior_claims_count": prior, "fire_claims_count": fire},
+    )
