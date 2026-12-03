@@ -12,7 +12,14 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from casefile.facts import Fact, FactStatus, FactValue, is_lookup_backed
+from casefile.facts import (
+    LOOKUP_PREFIX,
+    Fact,
+    FactStatus,
+    FactValue,
+    canonical_field,
+    is_lookup_backed,
+)
 from casefile.schemas import ChosenFactor, Decision
 
 
@@ -247,7 +254,10 @@ def _r1(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
 
 
 def _r2(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
-    return any(fact.status is FactStatus.MISSING for fact in inputs.facts.values())
+    """A required field is missing, or a lookup found nothing. Optional fields never count."""
+    required = {canonical_field(name) for name in rulebook.required_fields}
+    missing = [f.field for f in inputs.facts.values() if f.status is FactStatus.MISSING]
+    return any(f in required or f.startswith(LOOKUP_PREFIX) for f in missing)
 
 
 def _r3(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
