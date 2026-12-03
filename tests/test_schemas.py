@@ -68,7 +68,67 @@ def test_proposed_fact_verified_status_rejected_because_only_code_verifies() -> 
 
 
 def test_intake_proposal_extra_key_from_model_rejected() -> None:
-    raw = {"facts": [], "missing_fields": [], "injection_flagged": False, "approve": True}
+    raw = {"facts": [], "injection_flagged": False, "approve": True}
 
     with pytest.raises(ValidationError, match="approve"):
         schemas.IntakeProposal.model_validate(raw)
+
+
+def test_intake_proposal_has_no_separate_missing_list_to_disagree_with_its_facts() -> None:
+    assert sorted(schemas.IntakeProposal.model_fields) == ["facts", "injection_flagged"]
+
+
+def test_lookup_result_unknown_tool_rejected() -> None:
+    with pytest.raises(ValidationError, match="tool"):
+        schemas.LookupResult(tool="credit_score", arguments={}, found=True, values={})
+
+
+def test_agent_names_are_the_four_fixed_by_the_assignment() -> None:
+    assert schemas.AGENT_NAMES == {
+        "intake": "intake_agent",
+        "enrichment": "enrichment_agent",
+        "risk_scoring": "risk_scoring_agent",
+        "recommendation": "recommendation_agent",
+    }
+
+
+def test_views_declare_the_fields_each_agent_reads() -> None:
+    declared = {
+        "IntakeView": ["application", "business_types", "fields"],
+        "EnrichmentView": ["facts", "material_fields"],
+        "RiskScoringView": ["building_age_years", "factor_catalog", "facts"],
+        "RecommendationView": [
+            "band",
+            "factors",
+            "facts",
+            "fired_rules",
+            "injection_flagged",
+            "score",
+        ],
+    }
+
+    actual = {name: sorted(getattr(schemas, name).model_fields) for name in declared}
+
+    assert actual == declared
+
+
+def test_proposal_fields_are_frozen_for_the_agent_worktrees() -> None:
+    """Changing any of these is a shared-schema change: ask first, then update this test."""
+    frozen = {
+        "ProposedFact": ["field", "status", "value"],
+        "IntakeProposal": ["facts", "injection_flagged"],
+        "LookupResult": ["arguments", "found", "tool", "values"],
+        "EnrichmentFindings": ["conflicting_fields"],
+        "EnrichmentProposal": ["conflicting_fields", "lookups"],
+        "ChosenFactor": ["fact_ids", "factor_id", "weight"],
+        "RiskScoringProposal": ["factors"],
+        "RecommendationProposal": ["decision", "fact_ids", "rationale", "rule_ids"],
+        "FactView": ["fact_id", "field", "source", "status", "value"],
+        "FieldSpec": ["kind", "name", "required"],
+        "FactorView": ["description", "factor_id", "max_weight", "min_weight", "per_occurrence"],
+        "FiredRuleView": ["description", "kind", "rule_id"],
+    }
+
+    actual = {name: sorted(getattr(schemas, name).model_fields) for name in frozen}
+
+    assert actual == frozen

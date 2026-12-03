@@ -14,7 +14,7 @@ Tier = Literal["fast", "strong"]
 
 
 class LLMError(Exception):
-    """Base of the four errors an adapter may raise. Never raised directly."""
+    """Base of the five errors an adapter may raise. Never raised directly."""
 
 
 class LLMTimeout(LLMError):
@@ -31,6 +31,13 @@ class LLMServerError(LLMError):
 
 class LLMBadReply(LLMError):
     """The reply was unusable: not JSON, not the requested shape, cut off or refused."""
+
+
+class LLMRequestRejected(LLMError):
+    """The provider rejected the request itself (bad request, bad key, no permission).
+
+    A configuration error: repeating the call cannot help, so it is never retried.
+    """
 
 
 class _Frozen(BaseModel):

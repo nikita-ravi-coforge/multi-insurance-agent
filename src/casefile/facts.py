@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -59,3 +60,70 @@ def current_facts(history: Iterable[Fact]) -> dict[str, Fact]:
 def is_lookup_backed(fact: Fact) -> bool:
     """True when the value came from a lookup, whether or not the applicant agreed."""
     return fact.status in (FactStatus.VERIFIED, FactStatus.CONFLICTING)
+
+
+# --- Field catalog ---------------------------------------------------------------------
+# The fact fields each writer may produce, and the kind of value each holds.
+
+Kind = Literal["text", "number", "boolean"]
+
+# Application names that differ from the rulebook's fact field names.
+APPLICATION_ALIASES = {
+    "prior_claims_reported": "prior_claims_count",
+    "has_fire_suppression": "kitchen_suppression",
+}
+
+INTAKE_FIELDS: dict[str, Kind] = {
+    "business_name": "text",
+    "business_type": "text",
+    "years_in_operation": "number",
+    "address.street": "text",
+    "address.city": "text",
+    "address.state": "text",
+    "address.zip": "text",
+    "year_built": "number",
+    "construction_type": "text",
+    "has_sprinklers": "boolean",
+    "has_alarm": "boolean",
+    "cooking_on_premises": "boolean",
+    "kitchen_suppression": "boolean",
+    "building_limit": "number",
+    "contents_limit": "number",
+    "prior_claims_count": "number",
+}
+
+LOOKUP_FIELDS: dict[str, dict[str, Kind]] = {
+    "property_record": {
+        "year_built": "number",
+        "construction_type": "text",
+        "has_sprinklers": "boolean",
+        "kitchen_suppression": "boolean",
+        "inspection_result": "text",
+        "open_violations": "number",
+    },
+    "claims_history": {"prior_claims_count": "number", "fire_claims_count": "number"},
+    "location_hazard": {
+        "flood_zone": "text",
+        "fire_protection_class": "number",
+        "crime_index": "text",
+    },
+}
+
+LOOKUP_PREFIX = "lookup."
+
+
+def canonical_field(application_name: str) -> str:
+    return APPLICATION_ALIASES.get(application_name, application_name)
+
+
+def lookup_field(tool: str) -> str:
+    """The field of the fact that records a lookup that found nothing or never ran."""
+    return f"{LOOKUP_PREFIX}{tool}"
+
+
+def matches_kind(value: object, kind: Kind) -> bool:
+    if kind == "boolean":
+        return isinstance(value, bool)
+    if kind == "number":
+        return isinstance(value, int | float) and not isinstance(value, bool)
+    return isinstance(value, str)

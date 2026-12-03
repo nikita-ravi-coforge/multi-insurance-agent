@@ -35,10 +35,31 @@ def test_fired_refer_rules_r1_fires_on_conflict_in_material_field_only(
     assert _fired(rulebook, facts) == expected
 
 
-def test_fired_refer_rules_r2_fires_when_any_fact_is_missing(rulebook: Rulebook) -> None:
-    facts = facts_by_field(a_fact("address.zip", None, "missing"))
-
-    assert _fired(rulebook, facts) == ["R2"]
+@pytest.mark.parametrize(
+    ("fact", "expected"),
+    [
+        (a_fact("address.zip", None, "missing"), ["R2"]),
+        (a_fact("prior_claims_count", None, "missing"), ["R2"]),
+        (a_fact("has_alarm", None, "missing"), []),
+        (a_fact("address.city", None, "missing"), []),
+        (a_fact("lookup.property_record", None, "missing"), ["R2"]),
+        (a_fact("lookup.property_record", True, "verified"), []),
+        (a_fact("address.zip", "00000", "self_reported"), []),
+    ],
+    ids=[
+        "required_field_missing",
+        "required_field_listed_under_its_application_name",
+        "optional_field_missing",
+        "optional_address_part_missing",
+        "lookup_not_found",
+        "lookup_found",
+        "required_field_present",
+    ],
+)
+def test_fired_refer_rules_r2_fires_only_for_required_fields_and_lookups(
+    rulebook: Rulebook, fact: Fact, expected: list[str]
+) -> None:
+    assert _fired(rulebook, facts_by_field(fact)) == expected
 
 
 @pytest.mark.parametrize(

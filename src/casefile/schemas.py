@@ -8,10 +8,22 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from casefile.facts import FactStatus, FactValue
+from casefile.facts import FactStatus, FactValue, Kind
 
 Decision = Literal["approve", "deny", "refer"]
 StepName = Literal["intake", "enrichment", "risk_scoring", "recommendation"]
+LookupTool = Literal["property_record", "claims_history", "location_hazard"]
+
+# Fixed by the assignment.
+AGENT_NAMES: dict[str, str] = {
+    "intake": "intake_agent",
+    "enrichment": "enrichment_agent",
+    "risk_scoring": "risk_scoring_agent",
+    "recommendation": "recommendation_agent",
+}
+
+# Enrichment may call lookup tools at most this many times per case.
+MAX_LOOKUP_CALLS = 4
 
 
 class Strict(BaseModel):
@@ -30,15 +42,17 @@ class ProposedFact(Strict):
 
 
 class IntakeProposal(Strict):
+    """A field the application lacks is a fact with status `missing`; there is no
+    separate list that could disagree with the facts."""
+
     facts: list[ProposedFact]
-    missing_fields: list[str]
     injection_flagged: bool
 
 
 class LookupResult(Strict):
     """One lookup tool call and what it returned, in canonical fact fields."""
 
-    tool: str
+    tool: LookupTool
     arguments: dict[str, str]
     found: bool
     values: dict[str, FactValue]
@@ -72,6 +86,9 @@ class RecommendationProposal(Strict):
     fact_ids: list[str]
 
 
+Proposal = IntakeProposal | EnrichmentProposal | RiskScoringProposal | RecommendationProposal
+
+
 # --- Views -----------------------------------------------------------------------
 
 
@@ -83,12 +100,20 @@ class FactView(Strict):
     source: str
 
 
+class FieldSpec(Strict):
+    """One fact field intake must account for."""
+
+    name: str
+    kind: Kind
+    required: bool
+
+
 class IntakeView(Strict):
     """The only view that carries the raw application and its free text."""
 
     application: dict[str, JsonValue]
-    required_fields: list[str]
-    allowed_business_types: list[str]
+    fields: list[FieldSpec]
+    business_types: list[str]
 
 
 class EnrichmentView(Strict):
@@ -107,6 +132,7 @@ class FactorView(Strict):
 class RiskScoringView(Strict):
     facts: list[FactView]
     factor_catalog: list[FactorView]
+    building_age_years: int | None  # computed in code from year_built and the as-of date
 
 
 class FiredRuleView(Strict):

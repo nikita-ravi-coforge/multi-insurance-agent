@@ -98,9 +98,12 @@ pipeline, gatekeeper or rulebook file changes in either case.
 - **Adapters translate both ways.** Each adapter converts the neutral request into its
   provider's format (including tool definitions and structured output) and converts the
   response, token counts and errors back.
-- **Neutral errors.** Adapters raise only `LLMTimeout`, `LLMRateLimited`, `LLMServerError`
-  or `LLMBadReply`. Retry and fallback in `llm/resilient.py` handle those four and know
-  nothing about any provider.
+- **Neutral errors.** Adapters raise only the five neutral error types: `LLMTimeout`,
+  `LLMRateLimited`, `LLMServerError`, `LLMBadReply` and `LLMRequestRejected`. Retry and
+  fallback in `llm/resilient.py` handle those five and know nothing about any provider.
+  `LLMRequestRejected` (400, 401, 403) is a configuration error: never retried, never
+  sent to a fallback on the same provider; the case is referred under R5 and the CLI
+  exits non-zero.
 - **Composition.** `build_client(settings)` returns
   `Resilient(adapter)`; tracing and fault injection wrap it the same way.
 

@@ -7,6 +7,7 @@ from casefile.llm.port import (
     LLMBadReply,
     LLMRateLimited,
     LLMRequest,
+    LLMRequestRejected,
     LLMServerError,
     LLMTimeout,
     Message,
@@ -162,7 +163,10 @@ def test_adapter_tool_turn_from_another_provider_is_rebuilt_from_neutral_fields(
         ("rate_limit", LLMRateLimited),
         ("server", LLMServerError),
         ("connection", LLMServerError),
-        ("bad_request", LLMServerError),
+        ("bad_request", LLMRequestRejected),
+        ("unauthorized", LLMRequestRejected),
+        ("forbidden", LLMRequestRejected),
+        ("not_found", LLMServerError),
     ],
 )
 def test_adapter_provider_error_becomes_a_neutral_error(

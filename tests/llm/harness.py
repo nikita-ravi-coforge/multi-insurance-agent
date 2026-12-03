@@ -47,6 +47,7 @@ class StubSDK:
         self._thinking_types = thinking_types
         self.calls: list[dict[str, Any]] = []
         self.capability_lookups: list[str] = []
+        self.capability_timeouts: list[float | None] = []
         self.messages = SimpleNamespace(create=self._create)
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
         self.models = SimpleNamespace(retrieve=self._retrieve)
@@ -58,8 +59,9 @@ class StubSDK:
             raise outcome
         return outcome
 
-    def _retrieve(self, model: str) -> object:
+    def _retrieve(self, model: str, timeout: float | None = None) -> object:
         self.capability_lookups.append(model)
+        self.capability_timeouts.append(timeout)
         names = ("adaptive", "between_tools", "disabled", "enabled")
         types = ThinkingTypes(**{n: {"supported": n in self._thinking_types} for n in names})
         thinking = SimpleNamespace(supported=True, types=types)
@@ -109,6 +111,9 @@ class AnthropicHarness:
             "rate_limit": lambda: _status_error(anthropic.RateLimitError, 429),
             "server": lambda: _status_error(anthropic.InternalServerError, 500),
             "bad_request": lambda: _status_error(anthropic.BadRequestError, 400),
+            "unauthorized": lambda: _status_error(anthropic.AuthenticationError, 401),
+            "forbidden": lambda: _status_error(anthropic.PermissionDeniedError, 403),
+            "not_found": lambda: _status_error(anthropic.NotFoundError, 404),
         }
         return errors[kind]()
 
@@ -178,6 +183,9 @@ class OpenAIHarness:
             "rate_limit": lambda: _status_error(openai.RateLimitError, 429),
             "server": lambda: _status_error(openai.InternalServerError, 500),
             "bad_request": lambda: _status_error(openai.BadRequestError, 400),
+            "unauthorized": lambda: _status_error(openai.AuthenticationError, 401),
+            "forbidden": lambda: _status_error(openai.PermissionDeniedError, 403),
+            "not_found": lambda: _status_error(openai.NotFoundError, 404),
         }
         return errors[kind]()
 

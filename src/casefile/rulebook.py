@@ -12,7 +12,14 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from casefile.facts import Fact, FactStatus, FactValue, is_lookup_backed
+from casefile.facts import (
+    LOOKUP_PREFIX,
+    Fact,
+    FactStatus,
+    FactValue,
+    canonical_field,
+    is_lookup_backed,
+)
 from casefile.schemas import ChosenFactor, Decision
 
 
@@ -129,11 +136,15 @@ def band_for(rulebook: Rulebook, score: float) -> Decision:
     raise RulebookError(f"no score band contains {score}")
 
 
+def find_factor(rulebook: Rulebook, factor_id: str) -> Factor | None:
+    return next((f for f in rulebook.scoring.factors if f.id == factor_id), None)
+
+
 def _factor(rulebook: Rulebook, factor_id: str) -> Factor:
-    for factor in rulebook.scoring.factors:
-        if factor.id == factor_id:
-            return factor
-    raise RulebookError(f"factor {factor_id} is not in the rulebook")
+    factor = find_factor(rulebook, factor_id)
+    if factor is None:
+        raise RulebookError(f"factor {factor_id} is not in the rulebook")
+    return factor
 
 
 def _contribution(factor: Factor, weight: float, occurrences: int) -> float:
@@ -247,7 +258,10 @@ def _r1(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
 
 
 def _r2(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
-    return any(fact.status is FactStatus.MISSING for fact in inputs.facts.values())
+    """A required field is missing, or a lookup found nothing. Optional fields never count."""
+    required = {canonical_field(name) for name in rulebook.required_fields}
+    missing = [f.field for f in inputs.facts.values() if f.status is FactStatus.MISSING]
+    return any(f in required or f.startswith(LOOKUP_PREFIX) for f in missing)
 
 
 def _r3(rulebook: Rulebook, inputs: _ReferInputs) -> bool:
@@ -433,3 +447,54 @@ def decide(
         if _row_applies(row, step_failed, knockouts, refer_rules):
             return _row_verdict(rulebook, row, fired_by_condition.get(row.when, []), score)
     raise RulebookError("no precedence row matched")
+
+
+# --- What the recommendation agent may propose -----------------------------------------
+
+_CAUTION: dict[Decision, int] = {"approve": 0, "refer": 1, "deny": 2}
+
+
+def allowed_proposals(rulebook: Rulebook, code_decision: Decision) -> set[Decision]:
+    """The decisions an agent may propose, given the decision code has reached."""
+    limits = rulebook.agent_decision_limits
+    allowed: set[Decision] = {code_decision}
+    if code_decision == "approve" and limits.may_escalate_approve_to_refer:
+        allowed.add("refer")
+    if limits.may_approve_when_rule_fired:
+        allowed.add("approve")
+    if limits.may_deny_without_knockout_or_deny_band:
+        allowed.add("deny")
+    return allowed
+
+
+def resolve_decision(code_decision: Decision, proposed: Decision) -> Decision:
+    """The final decision: a proposal can move it toward caution, never away."""
+    return max(code_decision, proposed, key=_CAUTION.__getitem__)
+
+
+# --- The facts each factor depends on --------------------------------------------------
+
+_FACTOR_FIELDS: dict[str, tuple[str, ...]] = {
+    "F_PRIOR_CLAIM": ("prior_claims_count",),
+    "F_NO_SPRINKLERS": ("has_sprinklers",),
+    "F_FRAME_CONSTRUCTION": ("construction_type",),
+    "F_OLD_BUILDING": ("year_built",),
+    "F_COOKING_WITH_SUPPRESSION": ("cooking_on_premises", "kitchen_suppression"),
+    "F_FLOOD_HIGH": ("flood_zone",),
+    "F_FLOOD_MODERATE": ("flood_zone",),
+    "F_WEAK_FIRE_PROTECTION": ("fire_protection_class",),
+    "F_HIGH_CRIME": ("crime_index",),
+    "F_NEW_BUSINESS": ("years_in_operation",),
+    "F_NO_ALARM": ("has_alarm",),
+    "F_PROTECTED_AND_CLAIM_FREE": ("has_sprinklers", "has_alarm", "prior_claims_count"),
+}
+
+
+def factor_fields(factor_id: str) -> tuple[str, ...]:
+    """The fact fields a factor reads. A citation for the factor must be one of these."""
+    return _FACTOR_FIELDS.get(factor_id, ())
+
+
+def risk_fields(rulebook: Rulebook) -> set[str]:
+    """Every fact field any factor reads: what the risk scoring agent is shown."""
+    return {field for factor in rulebook.scoring.factors for field in factor_fields(factor.id)}

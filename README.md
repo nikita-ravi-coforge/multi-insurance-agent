@@ -69,3 +69,15 @@ deliberate choice. Each adapter translates the setting for its provider.
 
 Separately, a proposal the gatekeeper rejects is sent back to its agent once with the
 rejection reasons. A second rejection fails the step and fires R5.
+
+### Known limits of the adapters
+
+- The OpenAI-compatible adapter sends `max_tokens`, which local servers accept. Some newer
+  hosted models expect `max_completion_tokens` instead and would reject the request.
+- Tool definitions are sent without a strict-schema flag, so a model can return tool
+  arguments that do not match the schema. Tool arguments are validated in our code.
+- When a real Anthropic client is built, the adapter asks the Models API once per model
+  (5 second timeout, cached for the process) which thinking settings that model accepts.
+  This never happens with `FakeLLM` or in CI.
+- A request the provider rejects outright (status 400, 401 or 403) is a configuration
+  error. It is not retried; the case is referred under R5.

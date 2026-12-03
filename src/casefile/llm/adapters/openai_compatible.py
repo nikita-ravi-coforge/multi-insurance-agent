@@ -12,6 +12,7 @@ from casefile.llm.port import (
     LLMRateLimited,
     LLMReply,
     LLMRequest,
+    LLMRequestRejected,
     LLMServerError,
     LLMTimeout,
     Message,
@@ -22,6 +23,7 @@ from casefile.llm.port import (
 from casefile.llm.settings import Settings, SettingsError
 
 PROVIDER = "openai_compatible"
+_REJECTED = (400, 401, 403)  # the request itself is wrong; never retried
 
 
 def _tool_call(call: ToolCall) -> dict[str, Any]:
@@ -70,6 +72,8 @@ def _neutral_error(error: openai.APIError) -> LLMError:
         return LLMTimeout(str(error))
     if isinstance(error, openai.RateLimitError):
         return LLMRateLimited(str(error))
+    if isinstance(error, openai.APIStatusError) and error.status_code in _REJECTED:
+        return LLMRequestRejected(f"status {error.status_code}: {error}")
     if isinstance(error, openai.APIStatusError):
         return LLMServerError(f"status {error.status_code}: {error}")
     return LLMServerError(str(error))
