@@ -1,0 +1,33 @@
+# Defaults for the model layer. Any CASEFILE_* variable in the environment (.env)
+# overrides the matching value here, so changing a model or provider is an .env edit.
+# Model ids checked against the official models page on the date below.
+
+checked_on: 2026-12-03
+source_url: https://platform.claude.com/docs/en/about-claude/models/overview
+
+provider: anthropic            # CASEFILE_LLM_PROVIDER
+
+# Code asks for a tier, never a model.
+tiers:
+  fast: claude-haiku-5-5       # CASEFILE_MODEL_FAST
+  strong: claude-sonnet-5-5     # CASEFILE_MODEL_STRONG
+
+# Used once, after the primary model has run out of retries.
+fallback:
+  provider: anthropic          # CASEFILE_FALLBACK_PROVIDER
+  model: claude-haiku-5-5      # CASEFILE_FALLBACK_MODEL
+
+timeout_s: 30                  # CASEFILE_LLM_TIMEOUT_S
+max_retries: 2                 # CASEFILE_LLM_MAX_RETRIES (attempts on the primary = 1 + this)
+
+# off or on. Applied inside each adapter, which sends the closest setting its model
+# accepts. A model that cannot turn thinking off fails at startup with a clear message
+# rather than thinking silently.
+thinking: off                  # CASEFILE_LLM_THINKING
+
+# Default tier per step. Read by llm/routing.py.
+step_tiers:
+  intake: fast
+  enrichment: fast
+  risk_scoring: strong
+  recommendation: strong

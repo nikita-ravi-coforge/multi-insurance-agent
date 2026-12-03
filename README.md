@@ -1,0 +1,69 @@
+# Casefile
+
+A training lab: four agents (intake, enrichment, risk scoring, recommendation) underwrite
+a small-business property insurance application and return `approve`, `deny` or `refer`.
+All data and rules are invented.
+
+Each case has an append-only ledger. Agents read a narrow view of the case and return a
+proposal; only the gatekeeper can commit it. Rules, score bands and arithmetic are code
+that reads `config/underwriting_rules.yaml`. The design is in `docs/state-design.md`.
+
+Status: scaffold only. The pipeline is built phase by phase; see the pull requests.
+
+## Install
+
+Python 3.12 or newer.
+
+```
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env        # only needed for live runs
+```
+
+For the exact versions CI uses, install from the lockfile instead:
+`uv sync --locked --extra dev`.
+
+## Test
+
+```
+pytest -m "not live"                    # what CI runs; no API key, no network
+ruff check . && ruff format --check .
+pytest -m live                          # real model; needs an API key in .env
+```
+
+## Run
+
+Available once the pipeline phases are merged:
+
+```
+python -m casefile run data/applications/APP-1001.json
+python -m casefile trace runs/APP-1001.jsonl
+python -m casefile report runs/
+```
+
+## Models
+
+Code asks for a tier (`fast` or `strong`) and never names a model. Defaults are in
+`config/models.yaml`; any `CASEFILE_*` variable in `.env` overrides them, so changing a
+model or provider is an `.env` edit only. Prices are in `config/pricing.yaml`, keyed by
+model id.
+
+### How many attempts a model call gets
+
+- Attempts on the primary model = 1 + `CASEFILE_LLM_MAX_RETRIES`.
+- A fallback model, when one is set, gets one more attempt after that.
+- If every attempt fails, the step fails, rule R5 fires and the case is referred to a human.
+
+With the defaults (`CASEFILE_LLM_MAX_RETRIES=2` and a fallback set) that is 3 attempts on
+the primary and 1 on the fallback, 4 in total. With no fallback it is 3.
+
+The final line of a failed run is built from the attempts recorded in the ledger, for
+example `failed after 4 attempts (3 on <model>, 1 on fallback <model>)`.
+
+### Thinking
+
+`CASEFILE_LLM_THINKING` is `off` by default, so thinking tokens and their latency are a
+deliberate choice. Each adapter translates the setting for its provider.
+
+Separately, a proposal the gatekeeper rejects is sent back to its agent once with the
+rejection reasons. A second rejection fails the step and fires R5.
