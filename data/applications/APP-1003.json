@@ -1,0 +1,17 @@
+{
+  "application_id": "APP-1003",
+  "business_name": "Paper Lantern Books",
+  "business_type": "retail",
+  "years_in_operation": "12 years",
+  "address": {"street": "7 Wren Lane", "city": "Fernbrook", "state": "NJ", "zip": "08803"},
+  "year_built": 1962,
+  "construction_type": "frame",
+  "has_sprinklers": false,
+  "has_alarm": true,
+  "cooking_on_premises": false,
+  "has_fire_suppression": false,
+  "building_limit": "250,000",
+  "contents_limit": "120000",
+  "prior_claims_reported": "none",
+  "notes": "No losses on record. Shelving replaced in 2025."
+}

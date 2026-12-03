@@ -1,0 +1,24 @@
+{
+  "_about": "Mock claims registry. Key is '<street lowercased>|<zip>'. An address that is absent returns not_found.",
+  "records": {
+    "14 alder street|08801": {"claims": []},
+    "220 quarry road|08802": {
+      "claims": [
+        {"date": "2025-02-11", "cause": "fire", "amount_paid_usd": 22000}
+      ]
+    },
+    "7 wren lane|08803": {
+      "claims": [
+        {"date": "2024-08-19", "cause": "water", "amount_paid_usd": 18000}
+      ]
+    },
+    "88 harbor avenue|08804": {"claims": []},
+    "301 summit plaza suite 4|08805": {"claims": []},
+    "52 mill street|08807": {
+      "claims": [
+        {"date": "2023-05-02", "cause": "theft", "amount_paid_usd": 6000}
+      ]
+    },
+    "19 lark court|08801": {"claims": []}
+  }
+}

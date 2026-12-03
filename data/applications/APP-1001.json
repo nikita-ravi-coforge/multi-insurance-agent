@@ -1,0 +1,17 @@
+{
+  "application_id": "APP-1001",
+  "business_name": "Rise & Shine Bakery",
+  "business_type": "Bakery",
+  "years_in_operation": "eight yrs",
+  "address": {"street": "14 Alder Street", "city": "Maple Hollow", "state": "NJ", "zip": "08801"},
+  "year_built": 1995,
+  "construction_type": "masonry",
+  "has_sprinklers": "yes",
+  "has_alarm": true,
+  "cooking_on_premises": true,
+  "has_fire_suppression": true,
+  "building_limit": "$300k",
+  "contents_limit": "$100,000",
+  "prior_claims_reported": 0,
+  "notes": "Family run. New ovens installed last spring."
+}

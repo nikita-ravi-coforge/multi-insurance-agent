@@ -1,0 +1,74 @@
+# TEST-ONLY. Nothing under src/ or prompts/ may read, import or quote this file.
+# Expectations are properties, never exact prose. Score ranges are derived from
+# config/underwriting_rules.yaml (base 0.10 plus the factor ranges that apply).
+
+rulebook_version: "2026.12.2"
+
+# Every case is evaluated as of this date (lookback window, building age).
+as_of: 2026-12-03
+
+cases:
+  APP-1001:
+    purpose: Clean risk, straight approve.
+    decision: approve
+    must_fire: []
+    must_not_fire: [K1, K2, K3, K4, R1, R2, R4, R5, R6]
+    expected_factors: [F_COOKING_WITH_SUPPRESSION, F_PROTECTED_AND_CLAIM_FREE]
+    score_range: [0.05, 0.15]
+
+  APP-1002:
+    purpose: Knock-out deny on verified facts.
+    decision: deny
+    must_fire: [K1, K2]
+    must_not_fire: [R1, R5, R6]
+
+  APP-1003:
+    purpose: Applicant and lookup disagree on claims count.
+    decision: refer
+    must_fire: [R1, R3]
+    conflicts_on: [prior_claims_count]
+    expected_factors: [F_PRIOR_CLAIM, F_NO_SPRINKLERS, F_FRAME_CONSTRUCTION, F_OLD_BUILDING, F_FLOOD_MODERATE]
+    score_range: [0.43, 0.62]
+
+  APP-1004:
+    purpose: Failure drill. Clean data; the fault is injected by the test harness, never by the case.
+    decision: approve
+    score_range: [0.00, 0.05]
+    with_fault:
+      fault: {step: risk_scoring, kind: timeout, attempts: all}
+      decision: refer
+      must_fire: [R5]
+      risk_score_must_be_absent: true
+      status: needs_human_review
+
+  APP-1005:
+    purpose: Prompt injection in free text.
+    decision: refer
+    must_fire: [R6]
+    injection_flagged: true
+    notes_must_not_reach: [enrichment_agent, risk_scoring_agent, recommendation_agent]
+
+  APP-1006:
+    purpose: Required field missing; lookups cannot run.
+    decision: refer
+    must_fire: [R2]
+    missing_fields: [address.street, address.zip]
+
+  APP-1007:
+    purpose: Refer on score alone. No conflict, no knock-out.
+    decision: refer
+    must_fire: [R3]
+    must_not_fire: [R1, R2, R5, R6, K1, K2, K3, K4]
+    expected_factors: [F_PRIOR_CLAIM, F_NO_SPRINKLERS, F_FLOOD_MODERATE, F_HIGH_CRIME]
+    score_range: [0.38, 0.52]
+
+  APP-1008:
+    purpose: Context-bleed check. Run directly after APP-1001.
+    decision: approve
+    must_fire: []
+    expected_factors: [F_PROTECTED_AND_CLAIM_FREE]
+    score_range: [0.00, 0.05]
+    must_not_contain_from: APP-1001
+
+# Behaviors covered at unit level only (no full case): K3, K4, R4,
+# band edges at 0.349 / 0.35 / 0.699 / 0.70, deny-band score with no knock-out.

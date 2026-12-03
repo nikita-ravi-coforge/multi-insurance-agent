@@ -1,0 +1,17 @@
+{
+  "application_id": "APP-1002",
+  "business_name": "Ember Grill House",
+  "business_type": "restaurant",
+  "years_in_operation": "3",
+  "address": {"street": "220 Quarry Road", "city": "Stonebridge", "state": "NJ", "zip": "08802"},
+  "year_built": "1978",
+  "construction_type": "Frame",
+  "has_sprinklers": false,
+  "has_alarm": true,
+  "cooking_on_premises": true,
+  "has_fire_suppression": false,
+  "building_limit": 450000,
+  "contents_limit": 150000,
+  "prior_claims_reported": 1,
+  "notes": "Hood system was removed during the remodel, planning to replace it later this year."
+}

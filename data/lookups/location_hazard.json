@@ -1,0 +1,11 @@
+{
+  "_about": "Mock hazard table keyed by zip. fire_protection_class: 1 is best, 10 is worst. A zip that is absent returns not_found.",
+  "records": {
+    "08801": {"flood_zone": "low", "fire_protection_class": 3, "crime_index": "low"},
+    "08802": {"flood_zone": "low", "fire_protection_class": 5, "crime_index": "medium"},
+    "08803": {"flood_zone": "moderate", "fire_protection_class": 4, "crime_index": "low"},
+    "08804": {"flood_zone": "low", "fire_protection_class": 2, "crime_index": "low"},
+    "08805": {"flood_zone": "low", "fire_protection_class": 3, "crime_index": "low"},
+    "08807": {"flood_zone": "moderate", "fire_protection_class": 4, "crime_index": "high"}
+  }
+}

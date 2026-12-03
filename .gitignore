@@ -1,0 +1,24 @@
+# Secrets and local environment
+.env
+.env.local
+.venv/
+
+# Run output (ledgers and traces); copy the ones you need into docs/ for evidence
+runs/
+
+# Claude Code: local-only files. CLAUDE.md and .claude/skills/ ARE committed.
+.claude/worktrees/
+.claude/settings.local.json
+docs/KICKOFF_PROMPT.md
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# OS
+.DS_Store

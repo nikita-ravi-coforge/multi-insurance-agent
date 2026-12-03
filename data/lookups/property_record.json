@@ -1,0 +1,40 @@
+{
+  "_about": "Mock property registry. Key is '<street lowercased>|<zip>'. An address that is absent returns not_found.",
+  "records": {
+    "14 alder street|08801": {
+      "year_built": 1995, "construction_type": "masonry", "has_sprinklers": true,
+      "kitchen_suppression": true,
+      "last_inspection": {"date": "2026-03-10", "result": "pass", "open_violations": 0}
+    },
+    "220 quarry road|08802": {
+      "year_built": 1978, "construction_type": "frame", "has_sprinklers": false,
+      "kitchen_suppression": false,
+      "last_inspection": {"date": "2026-01-15", "result": "fail", "open_violations": 2}
+    },
+    "7 wren lane|08803": {
+      "year_built": 1962, "construction_type": "frame", "has_sprinklers": false,
+      "kitchen_suppression": false,
+      "last_inspection": {"date": "2025-11-04", "result": "pass", "open_violations": 0}
+    },
+    "88 harbor avenue|08804": {
+      "year_built": 2008, "construction_type": "masonry", "has_sprinklers": true,
+      "kitchen_suppression": false,
+      "last_inspection": {"date": "2026-06-21", "result": "pass", "open_violations": 0}
+    },
+    "301 summit plaza suite 4|08805": {
+      "year_built": 2011, "construction_type": "steel", "has_sprinklers": true,
+      "kitchen_suppression": false,
+      "last_inspection": {"date": "2026-02-27", "result": "pass", "open_violations": 0}
+    },
+    "52 mill street|08807": {
+      "year_built": 1990, "construction_type": "masonry", "has_sprinklers": false,
+      "kitchen_suppression": false,
+      "last_inspection": {"date": "2025-09-12", "result": "pass", "open_violations": 0}
+    },
+    "19 lark court|08801": {
+      "year_built": 2003, "construction_type": "masonry", "has_sprinklers": true,
+      "kitchen_suppression": false,
+      "last_inspection": {"date": "2026-04-30", "result": "pass", "open_violations": 0}
+    }
+  }
+}

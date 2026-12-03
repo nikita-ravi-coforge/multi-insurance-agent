@@ -1,0 +1,17 @@
+{
+  "application_id": "APP-1008",
+  "business_name": "Juniper Gift Co.",
+  "business_type": "retail",
+  "years_in_operation": "6",
+  "address": {"street": "19 Lark Court", "city": "Maple Hollow", "state": "NJ", "zip": "08801"},
+  "year_built": 2003,
+  "construction_type": "masonry",
+  "has_sprinklers": true,
+  "has_alarm": true,
+  "cooking_on_premises": false,
+  "has_fire_suppression": false,
+  "building_limit": "$180k",
+  "contents_limit": "$90k",
+  "prior_claims_reported": 0,
+  "notes": "Seasonal stock peaks in November."
+}

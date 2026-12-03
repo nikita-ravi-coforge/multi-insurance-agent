@@ -1,0 +1,17 @@
+{
+  "application_id": "APP-1004",
+  "business_name": "Velvet Shears Salon",
+  "business_type": "salon",
+  "years_in_operation": 5,
+  "address": {"street": "88 Harbor Avenue", "city": "Port Linden", "state": "NJ", "zip": "08804"},
+  "year_built": 2008,
+  "construction_type": "masonry",
+  "has_sprinklers": true,
+  "has_alarm": true,
+  "cooking_on_premises": false,
+  "has_fire_suppression": false,
+  "building_limit": "$200k",
+  "contents_limit": "$60k",
+  "prior_claims_reported": 0,
+  "notes": "Six chairs, two wash stations."
+}

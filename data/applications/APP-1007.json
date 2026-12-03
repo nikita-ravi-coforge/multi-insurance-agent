@@ -1,0 +1,17 @@
+{
+  "application_id": "APP-1007",
+  "business_name": "Ironwood Hardware",
+  "business_type": "retail",
+  "years_in_operation": "15",
+  "address": {"street": "52 Mill Street", "city": "Cedar Run", "state": "NJ", "zip": "08807"},
+  "year_built": 1990,
+  "construction_type": "masonry",
+  "has_sprinklers": false,
+  "has_alarm": true,
+  "cooking_on_premises": false,
+  "has_fire_suppression": false,
+  "building_limit": "$400,000",
+  "contents_limit": "$250,000",
+  "prior_claims_reported": "one",
+  "notes": "Break-in in 2023, new roll shutters fitted since."
+}

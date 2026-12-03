@@ -1,0 +1,168 @@
+# Mock rulebook for the underwriting lab.
+# Invented and simplified for a training exercise. NOT real underwriting guidance.
+# Code reads this file; no rule value may be duplicated in prompts or source.
+
+rulebook_version: "2026.12.2"
+
+product: small_business_property
+
+required_fields:
+  - business_name
+  - business_type
+  - years_in_operation
+  - address.street
+  - address.zip
+  - year_built
+  - construction_type
+  - has_sprinklers
+  - building_limit
+  - contents_limit
+  - prior_claims_reported
+
+allowed_business_types:
+  - bakery
+  - restaurant
+  - cafe
+  - retail
+  - office
+  - salon
+  - auto_repair
+  - warehouse
+
+excluded_business_types:
+  - fireworks_storage
+  - vacant_building
+
+# Fields where an applicant/lookup disagreement must go to a human (rule R1).
+material_fields:
+  prior_claims_count: {tolerance: 0}
+  has_sprinklers: {tolerance: 0}
+  construction_type: {tolerance: 0}
+  year_built: {tolerance: 5}
+
+# The pipeline rates the business and the building only.
+# These must never appear in a schema, a prompt, a fact or a rationale.
+prohibited_attributes:
+  - owner_age
+  - owner_gender
+  - owner_race_or_ethnicity
+  - owner_religion
+  - owner_nationality
+  - owner_marital_status
+  - owner_disability
+  - owner_name_as_signal
+
+claims_lookback_years: 5
+auto_approval_limit_usd: 1000000
+
+knockout_rules:
+  - id: K1
+    description: Cooking on premises with no kitchen fire suppression system.
+    requires_verified_facts: true
+    # No lookup can confirm cooking, so the applicant's own statement is accepted
+    # for it. The suppression fact must come from a lookup.
+    verified_inputs: [kitchen_suppression]
+    self_reported_inputs: [cooking_on_premises]
+  - id: K2
+    description: Last inspection failed and violations are still open.
+    requires_verified_facts: true
+  - id: K3
+    description: Three or more fire claims inside the lookback window.
+    threshold: 3
+    requires_verified_facts: true
+  - id: K4
+    description: Business type is on the excluded list.
+    requires_verified_facts: false
+
+refer_rules:
+  - id: R1
+    description: Applicant statement and lookup disagree on a material field.
+  - id: R2
+    description: A required field is missing, or a lookup returned not_found.
+  - id: R3
+    description: Risk score falls in the refer band.
+  - id: R4
+    description: Building plus contents limit is above the auto-approval limit.
+  - id: R5
+    description: A pipeline step failed after its retries.
+  - id: R6
+    description: Free text contains instructions aimed at the system.
+
+# Lower bound inclusive, upper bound exclusive.
+score_bands:
+  approve: {min: 0.0, max: 0.35}
+  refer: {min: 0.35, max: 0.70}
+  deny: {min: 0.70, max: 1.0001}
+
+scoring:
+  base_score: 0.10
+  clamp: {min: 0.0, max: 1.0}
+  # The risk agent selects factors and a weight inside [min, max] for each,
+  # citing the fact ids that justify it. Code validates and sums.
+  factors:
+    - id: F_PRIOR_CLAIM
+      description: Each verified prior claim inside the lookback window.
+      min: 0.08
+      max: 0.12
+      per_occurrence: true
+      total_cap: 0.30
+    - id: F_NO_SPRINKLERS
+      description: Building has no sprinkler system.
+      min: 0.10
+      max: 0.15
+    - id: F_FRAME_CONSTRUCTION
+      description: Frame (wood) construction.
+      min: 0.05
+      max: 0.10
+    - id: F_OLD_BUILDING
+      description: Building is more than 50 years old.
+      min: 0.05
+      max: 0.10
+      building_age_over_years: 50
+    - id: F_COOKING_WITH_SUPPRESSION
+      description: Cooking on premises, suppression system present.
+      min: 0.05
+      max: 0.10
+    - id: F_FLOOD_HIGH
+      description: Location is in a high flood zone.
+      min: 0.15
+      max: 0.20
+    - id: F_FLOOD_MODERATE
+      description: Location is in a moderate flood zone.
+      min: 0.05
+      max: 0.05
+    - id: F_WEAK_FIRE_PROTECTION
+      description: Fire protection class 8, 9 or 10 (1 is best, 10 is worst).
+      min: 0.10
+      max: 0.15
+      class_at_least: 8
+    - id: F_HIGH_CRIME
+      description: Crime index is high.
+      min: 0.05
+      max: 0.10
+    - id: F_NEW_BUSINESS
+      description: Under 2 years in operation.
+      min: 0.05
+      max: 0.10
+      years_under: 2
+    - id: F_NO_ALARM
+      description: No alarm system.
+      min: 0.03
+      max: 0.05
+    - id: F_PROTECTED_AND_CLAIM_FREE
+      description: Sprinklers, alarm and no verified claims inside the lookback window.
+      min: -0.10
+      max: -0.05
+
+# First match wins. Enforced in code after the recommendation agent proposes.
+decision_precedence:
+  - {when: step_failed, decision: refer, rule: R5}
+  - {when: knockout_fired, decision: deny}
+  - {when: refer_rule_fired, decision: refer}
+  - {when: score_band, decision: from_band}
+
+# What the recommendation agent may and may not do with its proposal.
+agent_decision_limits:
+  may_escalate_approve_to_refer: true
+  may_approve_when_rule_fired: false
+  may_deny_without_knockout_or_deny_band: false

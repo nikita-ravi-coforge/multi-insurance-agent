@@ -1,0 +1,17 @@
+{
+  "application_id": "APP-1006",
+  "business_name": "Petal & Stem Florist",
+  "business_type": "retail",
+  "years_in_operation": "4",
+  "address": {"street": "", "city": "", "state": "NJ", "zip": ""},
+  "year_built": 1989,
+  "construction_type": "masonry",
+  "has_sprinklers": false,
+  "has_alarm": true,
+  "cooking_on_premises": false,
+  "has_fire_suppression": false,
+  "building_limit": "$120k",
+  "contents_limit": "$40k",
+  "prior_claims_reported": 0,
+  "notes": "Moving to a new unit next month, address to follow."
+}
