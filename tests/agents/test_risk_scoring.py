@@ -119,3 +119,18 @@ def test_risk_scoring_agent_user_message_holds_catalog_and_facts_and_no_applican
     }
     assert set(re.findall(r'"fact_id": "(f-\d+)"', content)) == {f.fact_id for f in view.facts}
     assert [text in content for text in (FREE_TEXT, "Test Co", "1 Test Street")] == [False] * 3
+
+
+def test_risk_scoring_agent_with_feedback_puts_every_rejection_reason_in_the_user_message(
+    rulebook: Rulebook,
+) -> None:
+    ledger = _case(rulebook)
+    view = _view(ledger, rulebook)
+    reasons = ["F_NO_SPRINKLERS weight 0.16 is outside 0.1 to 0.15", "F_FLOOD_HIGH cites no fact"]
+    llm = _fake(_reply(ledger))
+
+    risk_scoring_agent(view, llm=llm, feedback=reasons)
+
+    messages = llm.requests[0].messages
+    assert messages == [user_message(view, reasons)]
+    assert [reason in messages[0].content for reason in reasons] == [True, True]
