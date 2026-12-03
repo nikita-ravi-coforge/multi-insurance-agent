@@ -120,3 +120,18 @@ def test_trace_command_on_a_missing_ledger_exits_non_zero_with_a_clear_message(
     assert code == 2
     assert captured.out == ""
     assert "cannot read ledger" in captured.err
+
+
+def test_render_trace_keeps_a_long_label_apart_from_its_value(ledger_path: Path) -> None:
+    lines = _text(ledger_path).splitlines()
+
+    assert "    proposed injection_flagged  false" in lines
+    assert "    proposed conflicting_fields  none" in lines
+
+
+def test_render_trace_lists_small_records_by_name_on_wrapped_lines(ledger_path: Path) -> None:
+    lines = _text(ledger_path).splitlines()
+
+    start = next(n for n, line in enumerate(lines) if line.startswith("    fields "))
+    assert lines[start].startswith("    fields              16 items: business_name, business_type,")
+    assert not any(line.lstrip().startswith('{"name"') for line in lines)
