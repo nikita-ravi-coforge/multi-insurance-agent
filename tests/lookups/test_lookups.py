@@ -44,3 +44,14 @@ def test_property_record_known_address_returns_canonical_fields_with_inspection_
             "open_violations": 3,
         },
     )
+
+
+def test_location_hazard_known_zip_returns_the_hazard_fields(tmp_path: Path) -> None:
+    hazard = {"flood_zone": "moderate", "fire_protection_class": 6, "crime_index": "high"}
+    lookups = _lookups(tmp_path, location_hazard={"99001": hazard})
+
+    result = lookups.call("location_hazard", {"zip": "99001"})
+
+    assert result == LookupResult(
+        tool="location_hazard", arguments={"zip": "99001"}, found=True, values=hazard
+    )
