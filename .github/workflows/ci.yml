@@ -12,12 +12,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-          cache: pip
-      - name: Install
-        run: pip install -e ".[dev]"
+      - name: Install from the lockfile
+        run: |
+          pip install uv
+          uv sync --locked --extra dev
       - name: Lint
-        run: ruff check .
+        run: uv run --no-sync ruff check .
       - name: Format check
-        run: ruff format --check .
+        run: uv run --no-sync ruff format --check .
       - name: Test (no live model calls, no API key)
-        run: pytest -m "not live" --cov=casefile --cov-fail-under=85
+        run: uv run --no-sync pytest -m "not live" --cov=casefile --cov-fail-under=85
