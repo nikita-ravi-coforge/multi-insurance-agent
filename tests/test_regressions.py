@@ -6,8 +6,6 @@ the ledger recorded them. The test states the outcome we want from the pipeline.
 
 from collections.abc import Sequence
 
-import pytest
-
 from casefile.agents.intake import intake_agent
 from casefile.ledger import Ledger, open_case, project
 from casefile.pipeline import run_step
@@ -18,10 +16,6 @@ from tests.builders import AS_OF
 from tests.scripted import application, scripted_llm
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="recorded 2026-12-03; nothing catches the slip yet. Waiting for a decision on the fix.",
-)
 def test_intake_answer_stated_on_the_form_but_marked_missing_is_caught_and_corrected(
     rulebook: Rulebook,
 ) -> None:
