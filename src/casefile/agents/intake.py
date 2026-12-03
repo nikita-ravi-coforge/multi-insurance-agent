@@ -18,7 +18,7 @@ def intake_agent(
         tier=tier_for(STEP),
         step=STEP,
         system=load_prompt(STEP),
-        messages=[user_message(view, ())],
+        messages=[user_message(view, feedback)],
         output_model=IntakeProposal,
     )
     return llm.complete(request).data
