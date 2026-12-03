@@ -1,4 +1,7 @@
 import json
+from typing import get_args
+
+import pytest
 
 from casefile.agents.recommendation import recommendation_agent
 from casefile.gatekeeper import submit
@@ -8,7 +11,13 @@ from casefile.llm.port import LLMRequest
 from casefile.llm.routing import tier_for
 from casefile.prompts import load_prompt
 from casefile.rulebook import Rulebook
-from casefile.schemas import RecommendationProposal, RecommendationView, RiskScoringProposal
+from casefile.schemas import (
+    Decision,
+    FiredRuleView,
+    RecommendationProposal,
+    RecommendationView,
+    RiskScoringProposal,
+)
 from casefile.views import recommendation_view
 from tests.builders import (
     a_scored_case,
@@ -122,3 +131,23 @@ def test_recommendation_agent_with_feedback_sends_every_rejection_reason(
     assert reasons[0] in message.content
     assert reasons[1] in message.content
     assert view.model_dump_json(indent=2) in message.content
+
+
+CONTRACT_NAMES = sorted(
+    {
+        *RecommendationView.model_fields,
+        *FiredRuleView.model_fields,
+        *RecommendationProposal.model_fields,
+        *get_args(Decision),
+        "knockout",
+    }
+)
+
+
+@pytest.mark.parametrize("name", CONTRACT_NAMES)
+def test_recommendation_prompt_names_every_input_field_output_field_and_decision(
+    name: str,
+) -> None:
+    prompt = load_prompt("recommendation")
+
+    assert f"`{name}`" in prompt
