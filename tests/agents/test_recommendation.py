@@ -106,3 +106,19 @@ def test_recommendation_agent_request_carries_the_prompt_the_tier_and_the_view_o
     }
     assert FREE_TEXT not in message.content
     assert "Test Co" not in message.content
+
+
+def test_recommendation_agent_with_feedback_sends_every_rejection_reason(
+    rulebook: Rulebook,
+) -> None:
+    view = _view(_case(rulebook, "R1"), rulebook)
+    reasons = ["cited rule R4 did not fire", "cited fact f-999 does not exist"]
+    llm = _fake(_reply("refer"))
+
+    recommendation_agent(view, llm=llm, feedback=reasons)
+
+    [request] = llm.requests
+    [message] = request.messages
+    assert reasons[0] in message.content
+    assert reasons[1] in message.content
+    assert view.model_dump_json(indent=2) in message.content
