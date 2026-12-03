@@ -154,3 +154,16 @@ def test_run_command_decision_line_of_a_failed_step_names_the_rule_and_has_no_sc
     assert code == 0
     assert lines[3].split()[:2] == ["risk_scoring", "failed"]
     assert lines[-1] == ("DECISION refer | no score | rules fired: R5 | status: needs_human_review")
+
+
+def test_run_command_decision_line_lists_every_fired_rule_not_only_the_deciding_ones(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    application = str(APPLICATIONS / "APP-1002.json")
+
+    main(["run", application, "--runs-dir", str(tmp_path)], llm=scripted_llm("APP-1002"))
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert (
+        last == "DECISION deny | score 0.40, refer band | rules fired: K1, K2, R3 | status: decided"
+    )
