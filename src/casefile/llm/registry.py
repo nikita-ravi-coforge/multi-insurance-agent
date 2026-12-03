@@ -1,0 +1,43 @@
+"""Maps a provider name to its adapter. Adding a provider is one line here.
+
+Adapters are imported by name only when chosen, so an unused provider's SDK is never loaded.
+"""
+
+from importlib import import_module
+
+from casefile.llm.port import LLMClient
+from casefile.llm.settings import Settings, SettingsError
+
+ADAPTERS: dict[str, str] = {
+    "anthropic": "casefile.llm.adapters.anthropic:AnthropicAdapter",
+    "openai_compatible": "casefile.llm.adapters.openai_compatible:OpenAICompatibleAdapter",
+}
+
+
+def adapter_class(provider: str) -> type:
+    if provider not in ADAPTERS:
+        known = ", ".join(sorted(ADAPTERS))
+        raise SettingsError(f"unknown provider {provider!r}; known providers: {known}")
+    module_name, class_name = ADAPTERS[provider].split(":")
+    return getattr(import_module(module_name), class_name)
+
+
+def _build(provider: str, models: dict[str, str], settings: Settings) -> LLMClient:
+    adapter = adapter_class(provider)(models, settings)
+    adapter.validate()
+    return adapter
+
+
+def build_client(settings: Settings) -> LLMClient:
+    """The primary client: each tier on its own model."""
+    models = {"fast": settings.model_fast, "strong": settings.model_strong}
+    return _build(settings.provider, models, settings)
+
+
+def build_fallback_client(settings: Settings) -> LLMClient:
+    """The client used after the primary runs out of retries: each tier's fallback model."""
+    models = {"fast": settings.fallback_model_fast, "strong": settings.fallback_model_strong}
+    if settings.fallback_provider != settings.provider:
+        # The base URL belongs to the primary provider's server.
+        settings = settings.model_copy(update={"base_url": None})
+    return _build(settings.fallback_provider, models, settings)
