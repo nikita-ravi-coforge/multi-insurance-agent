@@ -13,7 +13,7 @@ from casefile.agents.risk_scoring import risk_scoring_agent
 from casefile.gatekeeper import CommitResult, submit
 from casefile.ledger import Ledger, project
 from casefile.llm.fake import Content, FakeLLM
-from casefile.llm.port import LLMRequest
+from casefile.llm.port import LLMBadReply, LLMClient, LLMRequest
 from casefile.llm.routing import tier_for
 from casefile.prompts import load_prompt, user_message
 from casefile.rulebook import Rulebook
@@ -134,3 +134,106 @@ def test_risk_scoring_agent_with_feedback_puts_every_rejection_reason_in_the_use
     messages = llm.requests[0].messages
     assert messages == [user_message(view, reasons)]
     assert [reason in messages[0].content for reason in reasons] == [True, True]
+
+
+A_FACTOR = {"factor_id": "F_FLOOD_HIGH", "weight": 0.18, "fact_ids": ["f-001"]}
+MALFORMED: dict[str, tuple[Content, str]] = {
+    "not_json": ("The risk is moderate.", "not valid JSON"),
+    "cut_off_json": ('{"factors": [', "not valid JSON"),
+    "missing_field": ({"factors": [{"factor_id": "F_FLOOD_HIGH"}]}, "RiskScoringProposal"),
+    "extra_key": ({"factors": [], "score": 0.6}, "RiskScoringProposal"),
+    "weight_in_words": ({"factors": [A_FACTOR | {"weight": "high"}]}, "RiskScoringProposal"),
+    "factors_not_a_list": ({"factors": A_FACTOR}, "RiskScoringProposal"),
+}
+
+
+@pytest.mark.parametrize(("reply", "names"), MALFORMED.values(), ids=MALFORMED.keys())
+def test_risk_scoring_agent_reply_not_valid_for_the_schema_raises_bad_reply(
+    rulebook: Rulebook, reply: Content, names: str
+) -> None:
+    ledger = _case(rulebook)
+    llm = _fake(reply)
+
+    with pytest.raises(LLMBadReply, match=names):
+        risk_scoring_agent(_view(ledger, rulebook), llm=llm)
+
+    assert len(llm.requests) == 1
+
+
+def _without(factor_id: str) -> dict[str, float]:
+    return {factor: weight for factor, weight in WEIGHTS.items() if factor != factor_id}
+
+
+# Schema-valid replies the gatekeeper must refuse: (weights, raw extra choices, reason).
+# f-001 is the business name: a current fact, but not one any factor reads.
+REFUSED: dict[str, tuple[dict[str, float], tuple[dict[str, Any], ...], str]] = {
+    "weight_above_range": (WEIGHTS | {"F_NO_SPRINKLERS": 0.16}, (), "F_NO_SPRINKLERS.*outside"),
+    "weight_below_range": (WEIGHTS | {"F_PRIOR_CLAIM": 0.07}, (), "F_PRIOR_CLAIM.*outside"),
+    "per_occurrence_weight_already_multiplied": (
+        WEIGHTS | {"F_PRIOR_CLAIM": 0.20},
+        (),
+        "F_PRIOR_CLAIM.*outside",
+    ),
+    "invented_fact_id": (
+        _without("F_FLOOD_HIGH"),
+        (A_FACTOR | {"fact_ids": ["f-999"]},),
+        "f-999.*does not exist",
+    ),
+    "fact_that_does_not_support_the_factor": (
+        _without("F_FLOOD_HIGH"),
+        (A_FACTOR,),
+        "business_name.*does not support",
+    ),
+    "no_citation": (_without("F_FLOOD_HIGH"), (A_FACTOR | {"fact_ids": []},), "cites no fact"),
+    "unknown_factor_id": (
+        WEIGHTS,
+        (A_FACTOR | {"factor_id": "F_INVENTED"},),
+        "F_INVENTED.*not in the rulebook",
+    ),
+    "applicable_factor_left_out": (_without("F_FLOOD_HIGH"), (), "F_FLOOD_HIGH.*applies.*missing"),
+    "non_applicable_factor_chosen": (WEIGHTS | {"F_NO_ALARM": 0.04}, (), "F_NO_ALARM.*not apply"),
+}
+
+
+@pytest.mark.parametrize(("weights", "extra", "names"), REFUSED.values(), ids=REFUSED.keys())
+def test_risk_scoring_agent_schema_valid_bad_reply_is_rejected_by_the_gatekeeper_with_a_reason(
+    rulebook: Rulebook, weights: dict[str, float], extra: tuple[dict[str, Any], ...], names: str
+) -> None:
+    ledger = _case(rulebook)
+    llm = _fake(_reply(ledger, weights, extra))
+
+    proposal = risk_scoring_agent(_view(ledger, rulebook), llm=llm)
+
+    result = submit(ledger, rulebook, "risk_scoring", proposal)
+    assert result.committed is False
+    assert [bool(re.search(names, reason)) for reason in result.reasons] == [True]
+    assert project(ledger.events).score is None
+
+
+def test_risk_scoring_prompt_holds_no_factor_id_rule_id_number_or_owner_attribute(
+    rulebook: Rulebook,
+) -> None:
+    rules = rulebook.scoring.factors + rulebook.knockout_rules + rulebook.refer_rules
+    ids = "|".join(re.escape(rule.id) for rule in rules)
+    attributes = "|".join(re.escape(name) for name in rulebook.prohibited_attributes)
+
+    prompt = load_prompt("risk_scoring")
+
+    assert re.findall(rf"\b({ids})\b", prompt) == []
+    assert re.findall(r"\d", prompt) == [], "any digit could be a rule value"
+    assert re.findall(rf"{attributes}|owner", prompt, re.IGNORECASE) == []
+
+
+@pytest.mark.live
+def test_risk_scoring_agent_live_model_proposal_is_committed_by_the_gatekeeper(
+    rulebook: Rulebook, live_llm: LLMClient
+) -> None:
+    ledger = _case(rulebook)
+
+    proposal = risk_scoring_agent(_view(ledger, rulebook), llm=live_llm)
+
+    result = submit(ledger, rulebook, "risk_scoring", proposal)
+    record = project(ledger.events)
+    assert result == CommitResult(committed=True)
+    assert {factor.factor_id for factor in proposal.factors} == set(WEIGHTS)
+    assert record.band == "refer"  # every weight inside its range keeps this case there
