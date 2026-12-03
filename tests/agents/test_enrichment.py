@@ -278,3 +278,18 @@ def test_enrichment_agent_more_tool_calls_than_the_cap_executes_only_up_to_the_c
     assert len(proposal.lookups) == executed
     assert len(llm.requests) == len(turns) + 1
     assert len(_summary(llm.requests[-1])["not_executed"]) == asked - executed
+
+
+def test_enrichment_agent_with_feedback_puts_the_rejection_reasons_in_both_conversations(
+    view: EnrichmentView, lookups: RecordingLookups
+) -> None:
+    feedback = ["claims_history may not write field 'flood_zone'", "second reason"]
+    llm = FakeLLM({"enrichment": [[HAZARD_CALL], "Done.", NO_CONFLICTS]})
+
+    enrichment_agent(view, llm=llm, lookups=lookups, feedback=feedback)
+
+    first, closing = llm.requests[0], llm.requests[-1]
+    assert first.messages == [user_message(view, feedback)]
+    assert closing.messages[0].content.startswith(user_message(view, feedback).content)
+    assert [reason in closing.messages[0].content for reason in feedback] == [True, True]
+    assert _summary(closing)["lookups"] == [THREE_LOOKUPS[2].model_dump(mode="json")]
