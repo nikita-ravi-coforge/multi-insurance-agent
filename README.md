@@ -51,11 +51,13 @@ model id.
 ### How many attempts a model call gets
 
 - Attempts on the primary model = 1 + `CASEFILE_LLM_MAX_RETRIES`.
-- A fallback model, when one is set, gets one more attempt after that.
+- The fallback model then gets one more attempt. By default each tier falls back to the
+  other tier's model, so the fallback is always a different model. Override per tier with
+  `CASEFILE_FALLBACK_MODEL_FAST` and `CASEFILE_FALLBACK_MODEL_STRONG`.
 - If every attempt fails, the step fails, rule R5 fires and the case is referred to a human.
 
-With the defaults (`CASEFILE_LLM_MAX_RETRIES=2` and a fallback set) that is 3 attempts on
-the primary and 1 on the fallback, 4 in total. With no fallback it is 3.
+With the default `CASEFILE_LLM_MAX_RETRIES=2` that is 3 attempts on the primary and 1 on
+the fallback, 4 in total.
 
 The final line of a failed run is built from the attempts recorded in the ledger, for
 example `failed after 4 attempts (3 on <model>, 1 on fallback <model>)`.

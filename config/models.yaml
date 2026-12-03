@@ -12,10 +12,13 @@ tiers:
   fast: claude-haiku-5-5       # CASEFILE_MODEL_FAST
   strong: claude-sonnet-5-5     # CASEFILE_MODEL_STRONG
 
-# Used once, after the primary model has run out of retries.
+# Used once per call, after the primary model has run out of retries.
+# Blank means: the same provider, and the other tier's model (fast falls back to the
+# strong model, strong to the fast model), so a fallback is always a different model.
 fallback:
-  provider: anthropic          # CASEFILE_FALLBACK_PROVIDER
-  model: claude-haiku-5-5      # CASEFILE_FALLBACK_MODEL
+  provider:                    # CASEFILE_FALLBACK_PROVIDER
+  fast:                        # CASEFILE_FALLBACK_MODEL_FAST
+  strong:                      # CASEFILE_FALLBACK_MODEL_STRONG
 
 timeout_s: 30                  # CASEFILE_LLM_TIMEOUT_S
 max_retries: 2                 # CASEFILE_LLM_MAX_RETRIES (attempts on the primary = 1 + this)
@@ -23,7 +26,7 @@ max_retries: 2                 # CASEFILE_LLM_MAX_RETRIES (attempts on the prima
 # off or on. Applied inside each adapter, which sends the closest setting its model
 # accepts. A model that cannot turn thinking off fails at startup with a clear message
 # rather than thinking silently.
-thinking: off                  # CASEFILE_LLM_THINKING
+thinking: "off"                # CASEFILE_LLM_THINKING
 
 # Default tier per step. Read by llm/routing.py.
 step_tiers:
