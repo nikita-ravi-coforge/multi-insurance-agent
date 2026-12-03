@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from casefile.facts import LOOKUP_FIELDS, matches_kind
 from casefile.llm.port import ToolSpec
 from casefile.lookups import (
     InvalidLookupArguments,
@@ -13,6 +14,7 @@ from casefile.lookups import (
     UnknownLookupTool,
 )
 from casefile.schemas import LookupResult
+from tests.builders import REPO_ROOT
 
 AS_OF = date(2026, 12, 3)
 ADDRESS = {"street": "5 Juniper Row", "zip": "99001"}
@@ -221,3 +223,32 @@ def test_call_bad_arguments_raises_saying_what_is_wrong(
 
     assert isinstance(raised.value, LookupCallError)
     assert tool in str(raised.value)
+
+
+def _arguments(key: str) -> dict[str, str]:
+    street, _, zip_code = key.rpartition("|")
+    return {"street": street, "zip": zip_code} if street else {"zip": zip_code}
+
+
+def _repository_results(tool: str) -> list[LookupResult]:
+    """One call through the default data directory for every key in that tool's file."""
+    path = REPO_ROOT / "data" / "lookups" / f"{tool}.json"
+    lookups = Lookups(as_of=AS_OF, lookback_years=5)
+    return [lookups.call(tool, _arguments(key)) for key in json.loads(path.read_text())["records"]]
+
+
+@pytest.mark.parametrize("tool", sorted(LOOKUP_FIELDS))
+def test_repository_data_every_record_loads_with_values_of_the_declared_kinds(tool: str) -> None:
+    kinds = LOOKUP_FIELDS[tool]
+
+    results = _repository_results(tool)
+
+    assert len(results) >= 6
+    assert [result.found for result in results] == [True] * len(results)
+    assert [sorted(result.values) for result in results] == [sorted(kinds)] * len(results)
+    assert [
+        (field, value)
+        for result in results
+        for field, value in result.values.items()
+        if not matches_kind(value, kinds[field])
+    ] == []
