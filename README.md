@@ -60,6 +60,27 @@ python -m casefile trace runs/replay/APP-1001.jsonl
 
 `python -m casefile report runs/` arrives with the cost and latency phase.
 
+## Data handling
+
+All data in this lab is invented. The points below describe what the code does with it.
+
+- **What each agent is sent.** Intake receives the whole application except its id.
+  Enrichment receives the address, the business type and the applicant's stated values
+  for the material fields. Risk scoring receives the facts the scoring factors read and
+  the factor catalog. Recommendation receives the score, band, fired rules, chosen
+  factors and the facts those factors cite. Tests check that the applicant's notes and
+  the business name reach no agent after intake, and that no request contains a case id.
+- **Free text goes to the model provider.** The intake request carries the applicant's
+  free-text notes, as written, to whichever provider is configured in `.env`.
+- **The ledger and the trace keep the raw application in plain text.** Every run writes
+  `runs/<case id>.jsonl`, which holds the application, notes included, and every agent's
+  input and output. `python -m casefile trace` prints it. `runs/` is git-ignored; it is
+  not encrypted and nothing deletes it.
+- **There is no PII detection or redaction.** Nothing scans the application, the facts,
+  the rationale or the ledger for personal data. The protection that exists is
+  structural: no schema, view or fact has a field for an owner's personal
+  characteristics, and later agents never receive free text.
+
 ## Models
 
 Code asks for a tier (`fast` or `strong`) and never names a model. Defaults are in
