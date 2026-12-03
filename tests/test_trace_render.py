@@ -213,7 +213,9 @@ def test_render_trace_of_a_retried_step_lists_each_attempt_with_its_error_and_wa
     lines = render_trace(outcome.events).splitlines()
 
     start = lines.index("STEP 3  risk_scoring  (risk_scoring_agent)  completed")
-    assert lines[start + 2] == "  took      0 ms, 2 model calls (scripted-strong), 1 retries"
+    assert lines[start + 2] == (
+        "  took      0 ms, 2 model calls (model-strong, scripted-strong), 1 retries"
+    )
     assert lines[start + 4 : start + 7] == [
         "  ATTEMPTS  every model call of this step, in order",
         "    1  primary   model-strong       attempt 1  failed  LLMTimeout: injected timeout",
