@@ -1,0 +1,100 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from casefile.agents.enrichment import enrichment_agent
+from casefile.gatekeeper import submit
+from casefile.ledger import Ledger, project
+from casefile.llm.fake import FakeLLM
+from casefile.llm.port import ToolSpec
+from casefile.llm.routing import tier_for
+from casefile.lookups import Lookups
+from casefile.prompts import load_prompt, user_message
+from casefile.rulebook import Rulebook
+from casefile.schemas import EnrichmentFindings, EnrichmentProposal, EnrichmentView, LookupResult
+from casefile.views import enrichment_view
+from tests.builders import AS_OF, CLEAN_LOOKUPS, a_case_after_intake
+
+# The address `a_case_after_intake` states, and registry data that agrees with it.
+STREET_AND_ZIP = {"street": "1 Test Street", "zip": "00001"}
+ZIP = {"zip": "00001"}
+REGISTRY = {
+    "year_built": 2003,
+    "construction_type": "masonry",
+    "has_sprinklers": True,
+    "kitchen_suppression": False,
+    "last_inspection": {"date": "2026-04-30", "result": "pass", "open_violations": 0},
+}
+NO_CONFLICTS = {"conflicting_fields": []}
+
+
+class RecordingLookups:
+    """The real lookups over test data, recording every call that was actually executed."""
+
+    def __init__(self, inner: Lookups) -> None:
+        self._inner = inner
+        self.executed: list[tuple[str, dict[str, Any]]] = []
+
+    def tool_specs(self) -> list[ToolSpec]:
+        return self._inner.tool_specs()
+
+    def call(self, tool: str, arguments: dict[str, Any]) -> LookupResult:
+        result = self._inner.call(tool, arguments)
+        self.executed.append((tool, arguments))
+        return result
+
+
+@pytest.fixture
+def lookups(tmp_path: Path) -> RecordingLookups:
+    records = {
+        "property_record": {"1 test street|00001": REGISTRY},
+        "claims_history": {"1 test street|00001": {"claims": []}},
+        "location_hazard": {"00001": CLEAN_LOOKUPS["location_hazard"]},
+    }
+    for tool, by_key in records.items():
+        (tmp_path / f"{tool}.json").write_text(json.dumps({"records": by_key}))
+    return RecordingLookups(Lookups(tmp_path, as_of=AS_OF, lookback_years=5))
+
+
+@pytest.fixture
+def ledger(rulebook: Rulebook) -> Ledger:
+    return a_case_after_intake(rulebook)
+
+
+@pytest.fixture
+def view(ledger: Ledger, rulebook: Rulebook) -> EnrichmentView:
+    return enrichment_view(project(ledger.events), rulebook)
+
+
+def _missing_lookups(ledger: Ledger) -> list[str]:
+    current = project(ledger.events).current
+    return sorted(f for f in current if f.startswith("lookup.") and current[f].status == "missing")
+
+
+def test_enrichment_agent_model_calls_no_tool_proposes_no_lookups(
+    view: EnrichmentView, lookups: RecordingLookups, ledger: Ledger, rulebook: Rulebook
+) -> None:
+    llm = FakeLLM({"enrichment": ["Nothing to look up.", NO_CONFLICTS]})
+
+    proposal = enrichment_agent(view, llm=llm, lookups=lookups)
+
+    asked, closing = llm.requests
+    assert proposal == EnrichmentProposal(lookups=[], conflicting_fields=[])
+    assert lookups.executed == []
+    assert submit(ledger, rulebook, "enrichment", proposal).committed is True
+    assert _missing_lookups(ledger) == [
+        "lookup.claims_history",
+        "lookup.location_hazard",
+        "lookup.property_record",
+    ]
+    assert (asked.tier, asked.step, asked.system) == (
+        tier_for("enrichment"),
+        "enrichment",
+        load_prompt("enrichment"),
+    )
+    assert asked.messages == [user_message(view, [])]
+    assert (asked.tools, asked.output_model) == (lookups.tool_specs(), None)
+    assert (closing.tier, closing.step, closing.system) == (asked.tier, "enrichment", asked.system)
+    assert (closing.tools, closing.output_model) == ([], EnrichmentFindings)
