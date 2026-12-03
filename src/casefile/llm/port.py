@@ -34,7 +34,8 @@ class LLMBadReply(LLMError):
 
 
 class LLMRequestRejected(LLMError):
-    """The provider rejected the request itself (bad request, bad key, no permission).
+    """The provider rejected the request itself (bad request, bad key, no permission,
+    unknown model).
 
     A configuration error: repeating the call cannot help, so it is never retried.
     """

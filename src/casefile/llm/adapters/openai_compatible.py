@@ -23,7 +23,7 @@ from casefile.llm.port import (
 from casefile.llm.settings import Settings, SettingsError
 
 PROVIDER = "openai_compatible"
-_REJECTED = (400, 401, 403)  # the request itself is wrong; never retried
+_REJECTED = (400, 401, 403, 404)  # the request itself is wrong; never retried
 
 
 def _tool_call(call: ToolCall) -> dict[str, Any]:

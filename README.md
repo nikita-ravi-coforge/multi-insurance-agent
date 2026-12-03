@@ -79,5 +79,5 @@ rejection reasons. A second rejection fails the step and fires R5.
 - When a real Anthropic client is built, the adapter asks the Models API once per model
   (5 second timeout, cached for the process) which thinking settings that model accepts.
   This never happens with `FakeLLM` or in CI.
-- A request the provider rejects outright (status 400, 401 or 403) is a configuration
-  error. It is not retried; the case is referred under R5.
+- A request the provider rejects outright (status 400, 401, 403 or 404, for example a bad
+  key or an unknown model id) is a configuration error. It is not retried; the case is referred under R5.
