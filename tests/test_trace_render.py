@@ -7,6 +7,8 @@ import pytest
 
 from casefile.cli import main
 from casefile.ledger import read_events
+from casefile.llm.fake import FaultInjector, parse_fault
+from casefile.llm.resilient import Resilient, Route
 from casefile.pipeline import run_case, run_step
 from casefile.rulebook import Rulebook
 from casefile.tracing import render_trace, trace_entries
@@ -189,4 +191,35 @@ def test_render_trace_lists_each_fired_rule_with_its_kind_and_description(
         "  R5  refer     A pipeline step failed after its retries.",
         "DECISION   refer   (code: refer, agent proposed: nothing)   no score",
         "STATUS     needs_human_review",
+    ]
+
+
+def test_render_trace_of_a_retried_step_lists_each_attempt_with_its_error_and_wait(
+    rulebook: Rulebook,
+) -> None:
+    replies = raw_replies(CASE)
+    route = Route(fake_from(replies), {"fast": "model-fast", "strong": "model-strong"})
+    faulty = Route(FaultInjector(route.client, parse_fault("risk_scoring:timeout:1")), route.models)
+    client = Resilient(faulty, max_retries=2, sleep=lambda _: None, timer=lambda: 0.0)
+    outcome = run_case(
+        application(CASE),
+        llm=client,
+        lookups=repository_lookups(rulebook),
+        rulebook=rulebook,
+        as_of=AS_OF,
+        timer=lambda: 0.0,
+    )
+
+    lines = render_trace(outcome.events).splitlines()
+
+    start = lines.index("STEP 3  risk_scoring  (risk_scoring_agent)  completed")
+    assert lines[start + 2] == (
+        "  took      0 ms, 2 model calls (model-strong, scripted-strong), 1 retries"
+    )
+    assert lines[start + 4 : start + 7] == [
+        "  ATTEMPTS  every model call of this step, in order",
+        "    1  primary   model-strong       attempt 1  waited     0 ms  failed  "
+        "LLMTimeout: injected timeout",
+        "    2  primary   scripted-strong    attempt 2  waited   500 ms  ok      "
+        "3,600 in + 110 out",
     ]

@@ -1,7 +1,8 @@
 """Facts: the unit of shared state. A fact is never edited; a correction supersedes it."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
+from functools import reduce
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -116,6 +117,11 @@ def canonical_field(application_name: str) -> str:
     return APPLICATION_ALIASES.get(application_name, application_name)
 
 
+def form_keys(field: str) -> list[str]:
+    """The application keys that supply a field under a name other than its own."""
+    return [key for key, name in APPLICATION_ALIASES.items() if name == field]
+
+
 def lookup_field(tool: str) -> str:
     """The field of the fact that records a lookup that found nothing or never ran."""
     return f"{LOOKUP_PREFIX}{tool}"
@@ -127,3 +133,25 @@ def matches_kind(value: object, kind: Kind) -> bool:
     if kind == "number":
         return isinstance(value, int | float) and not isinstance(value, bool)
     return isinstance(value, str)
+
+
+def _entry_at(application: Mapping[str, object], dotted: str) -> object:
+    """The form entry at a key; a dotted key reads inside a nested object. None if absent."""
+    return reduce(
+        lambda node, part: node.get(part) if isinstance(node, Mapping) else None,
+        dotted.split("."),
+        application,
+    )
+
+
+def stated_entry(application: Mapping[str, object], field: str) -> tuple[str, object] | None:
+    """The form key and value that state a boolean or number field outright, if any.
+
+    Only a value that already has the field's JSON type counts: reading it takes no
+    judgment. Text fields and answers given in words are left to the intake agent.
+    """
+    kind = INTAKE_FIELDS[field]
+    if kind == "text":
+        return None
+    entries = ((key, _entry_at(application, key)) for key in (field, *form_keys(field)))
+    return next(((key, value) for key, value in entries if matches_kind(value, kind)), None)

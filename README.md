@@ -8,7 +8,8 @@ Each case has an append-only ledger. Agents read a narrow view of the case and r
 proposal; only the gatekeeper can commit it. Rules, score bands and arithmetic are code
 that reads `config/underwriting_rules.yaml`. The design is in `docs/state-design.md`.
 
-Status: scaffold only. The pipeline is built phase by phase; see the pull requests.
+Status: the pipeline runs end to end with retry, fallback and escalation. Later phases
+add feature flags, the remaining cases and the cost report; see the pull requests.
 
 ## Install
 
@@ -48,8 +49,31 @@ python -m casefile trace runs/APP-1001.jsonl --json
 - `trace` prints what each agent received and produced, with duration and tokens, rebuilt
   from the ledger. `--json` prints the same entries in the course trace format.
 - A case closes as `decided` (approve or deny) or `needs_human_review` (refer).
-- Exit codes: 0 when the case reached a decision, 2 for unusable input or settings,
-  1 when a model call failed.
+- Exit codes: 0 when the run ended with a decision, including a referral after a failed
+  step; 2 for unusable input or settings; 3 when the provider rejected a request outright
+  (a configuration error; the case is still referred and the ledger is written).
+
+### Failure drills
+
+`--inject-fault STEP:KIND[:COUNT]` wraps the model client from outside and makes the named
+step's model calls fail. Nothing in the pipeline knows a fault is being injected.
+
+```
+python -m casefile run data/applications/APP-1004.json --as-of 2026-12-03 --runs-dir runs/drill-retry    --inject-fault risk_scoring:timeout:1
+python -m casefile run data/applications/APP-1004.json --as-of 2026-12-03 --runs-dir runs/drill-fallback --inject-fault risk_scoring:timeout:3
+python -m casefile run data/applications/APP-1004.json --as-of 2026-12-03 --runs-dir runs/drill-escalate --inject-fault risk_scoring:timeout
+python -m casefile run data/applications/APP-1004.json --as-of 2026-12-03 --runs-dir runs/drill-rejected --inject-fault risk_scoring:rejected
+```
+
+- Steps: `intake`, `enrichment`, `risk_scoring`, `recommendation`.
+- Kinds: `timeout`, `rate_limit`, `server_error`, `malformed_reply`, `rejected`.
+- With a count, that many calls fail and the next succeeds. Without one, every call fails.
+- When every attempt fails the step is recorded as failed, rule R5 fires, the decision is
+  `refer`, the status is `needs_human_review` and no score exists. Later steps do not run.
+  The last line names the step and counts the attempts per model.
+- `rejected` stands for a bad key or an unknown model id. It is tried once, never retried.
+- Lookup data that cannot be read (missing file, invalid JSON) fails the enrichment step
+  the same way. It is not retried, and nothing is guessed in its place.
 
 To see a run without calling a model, replay a case on its scripted replies:
 
@@ -59,6 +83,27 @@ python -m casefile trace runs/replay/APP-1001.jsonl
 ```
 
 `python -m casefile report runs/` arrives with the cost and latency phase.
+
+## Data handling
+
+All data in this lab is invented. The points below describe what the code does with it.
+
+- **What each agent is sent.** Intake receives the whole application except its id.
+  Enrichment receives the address, the business type and the applicant's stated values
+  for the material fields. Risk scoring receives the facts the scoring factors read and
+  the factor catalog. Recommendation receives the score, band, fired rules, chosen
+  factors and the facts those factors cite. Tests check that the applicant's notes and
+  the business name reach no agent after intake, and that no request contains a case id.
+- **Free text goes to the model provider.** The intake request carries the applicant's
+  free-text notes, as written, to whichever provider is configured in `.env`.
+- **The ledger and the trace keep the raw application in plain text.** Every run writes
+  `runs/<case id>.jsonl`, which holds the application, notes included, and every agent's
+  input and output. `python -m casefile trace` prints it. `runs/` is git-ignored; it is
+  not encrypted and nothing deletes it.
+- **There is no PII detection or redaction.** Nothing scans the application, the facts,
+  the rationale or the ledger for personal data. The protection that exists is
+  structural: no schema, view or fact has a field for an owner's personal
+  characteristics, and later agents never receive free text.
 
 ## Models
 
@@ -87,7 +132,8 @@ example `failed after 4 attempts (3 on <model>, 1 on fallback <model>)`.
 deliberate choice. Each adapter translates the setting for its provider.
 
 Separately, a proposal the gatekeeper rejects is sent back to its agent once with the
-rejection reasons. A second rejection fails the step and fires R5.
+rejection reasons. A second rejection fails the step and fires R5. One such rejection:
+intake marking a yes/no or numeric field `missing` when the form states it outright.
 
 ### Known limits of the adapters
 

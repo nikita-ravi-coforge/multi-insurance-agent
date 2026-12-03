@@ -3,9 +3,12 @@
 Adapters are imported by name only when chosen, so an unused provider's SDK is never loaded.
 """
 
+import time
+from collections.abc import Callable
 from importlib import import_module
 
 from casefile.llm.port import LLMClient
+from casefile.llm.resilient import Resilient, Route
 from casefile.llm.settings import Settings, SettingsError
 
 ADAPTERS: dict[str, str] = {
@@ -28,16 +31,53 @@ def _build(provider: str, models: dict[str, str], settings: Settings) -> LLMClie
     return adapter
 
 
-def build_client(settings: Settings) -> LLMClient:
-    """The primary client: each tier on its own model."""
+def build_adapter(settings: Settings) -> LLMClient:
+    """The primary adapter: each tier on its own model."""
     models = {"fast": settings.model_fast, "strong": settings.model_strong}
     return _build(settings.provider, models, settings)
 
 
-def build_fallback_client(settings: Settings) -> LLMClient:
-    """The client used after the primary runs out of retries: each tier's fallback model."""
+def build_fallback_adapter(settings: Settings) -> LLMClient:
+    """The adapter used after the primary runs out of retries: each tier's fallback model."""
     models = {"fast": settings.fallback_model_fast, "strong": settings.fallback_model_strong}
     if settings.fallback_provider != settings.provider:
         # The base URL belongs to the primary provider's server.
         settings = settings.model_copy(update={"base_url": None})
     return _build(settings.fallback_provider, models, settings)
+
+
+Wrap = Callable[[LLMClient], LLMClient]
+
+
+def _unwrapped(client: LLMClient) -> LLMClient:
+    return client
+
+
+def compose(
+    settings: Settings,
+    primary: LLMClient,
+    fallback: LLMClient | None = None,
+    *,
+    wrap: Wrap = _unwrapped,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Resilient:
+    """Retry and fallback around bare clients. `wrap` goes around each (fault injection)."""
+    models = {"fast": settings.model_fast, "strong": settings.model_strong}
+    others = {"fast": settings.fallback_model_fast, "strong": settings.fallback_model_strong}
+    return Resilient(
+        Route(wrap(primary), models),
+        Route(wrap(fallback), others) if fallback is not None else None,
+        max_retries=settings.max_retries,
+        sleep=sleep,
+        # A rejected request is a configuration error on its provider; another provider
+        # has its own configuration and may still answer.
+        fallback_on_rejection=settings.fallback_provider != settings.provider,
+    )
+
+
+def build_client(
+    settings: Settings, *, wrap: Wrap = _unwrapped, sleep: Callable[[float], None] = time.sleep
+) -> LLMClient:
+    """What the pipeline is given: the configured adapters inside the retry layer."""
+    adapters = (build_adapter(settings), build_fallback_adapter(settings))
+    return compose(settings, *adapters, wrap=wrap, sleep=sleep)

@@ -1,8 +1,15 @@
 """Trace entries in the course format, rebuilt from ledger events."""
 
+from collections.abc import Sequence
+
+from casefile.agents.intake import intake_agent
+from casefile.llm.fake import FakeLLM
+from casefile.llm.port import LLMTimeout
+from casefile.llm.resilient import Resilient, Route
 from casefile.pipeline import run_case, run_step
 from casefile.rulebook import Rulebook
-from casefile.tracing import TraceEntry, trace_entries
+from casefile.schemas import IntakeProposal, IntakeView
+from casefile.tracing import TraceEntry, Tracer, trace_entries
 from tests.builders import AS_OF, an_intake_proposal, an_open_ledger
 from tests.scripted import application, repository_lookups, scripted_llm
 from tests.test_pipeline_step import ScriptedAgent, _tracer
@@ -123,3 +130,27 @@ def test_trace_entry_lists_a_failed_model_call_among_the_errors(rulebook: Rulebo
     entry = trace_entries([*events, *ledger.events[1:-1], patched])[0]
 
     assert entry.errors == ["model call 1 failed: LLMTimeout: too slow"]
+
+
+def _retried_step(rulebook: Rulebook, *script: object) -> TraceEntry:
+    """Intake on a retrying client whose model follows the script."""
+    ledger = an_open_ledger()
+    route = Route(FakeLLM({"intake": list(script)}), {"fast": "model-fast"})
+    client = Resilient(route, max_retries=2, sleep=lambda _: None, timer=lambda: 0.0)
+    tracer = Tracer(client, timer=lambda: 0.0)
+
+    def agent(view: IntakeView, feedback: Sequence[str]) -> IntakeProposal:
+        return intake_agent(view, llm=tracer, feedback=feedback)
+
+    run_step("intake", agent, ledger=ledger, rulebook=rulebook, tracer=tracer)
+    return trace_entries(ledger.events)[0]
+
+
+def test_trace_entry_counts_a_model_retry_and_lists_its_error(rulebook: Rulebook) -> None:
+    good = an_intake_proposal().model_dump(mode="json")
+
+    entry = _retried_step(rulebook, LLMTimeout("no answer"), good)
+
+    assert (entry.status, entry.retries) == ("completed", 1)
+    assert entry.errors == ["model call 1 failed: LLMTimeout: no answer"]
+    assert [call["attempt"] for call in entry.model_calls] == [1, 2]

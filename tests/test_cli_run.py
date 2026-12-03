@@ -17,7 +17,7 @@ APPLICATION = str(APPLICATIONS / f"{CASE}.json")
 
 def _run(tmp_path: Path, *extra: str, llm: FakeLLM | None = None) -> int:
     arguments = ["run", APPLICATION, "--runs-dir", str(tmp_path), *extra]
-    return main(arguments, llm=llm or scripted_llm(CASE))
+    return main(arguments, llm=llm or scripted_llm(CASE), sleep=lambda _: None)
 
 
 def test_run_command_writes_the_ledger_named_after_the_case_and_exits_zero(tmp_path: Path) -> None:
@@ -105,14 +105,15 @@ def test_run_command_unreadable_application_exits_two_with_a_clear_message(
     assert not (tmp_path / "runs").exists()
 
 
-def test_run_command_model_error_exits_one_and_says_which_error(
+def test_run_command_model_error_on_every_attempt_refers_the_case_and_exits_zero(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code = _run(tmp_path, llm=FakeLLM({"intake": [LLMTimeout("no answer in 30 s")]}))
+    code = _run(tmp_path, llm=FakeLLM({"intake": [LLMTimeout("no answer in 30 s")] * 4}))
 
     captured = capsys.readouterr()
-    assert code == 1
-    assert "LLMTimeout: no answer in 30 s" in captured.err
+    assert code == 0
+    assert captured.out.splitlines()[-1].startswith("DECISION refer | no score | rules fired: R5")
+    assert (tmp_path / f"{CASE}.jsonl").exists()
 
 
 def test_run_command_without_a_client_reads_the_provider_from_the_env_file(
@@ -153,7 +154,10 @@ def test_run_command_decision_line_of_a_failed_step_names_the_rule_and_has_no_sc
     lines = capsys.readouterr().out.splitlines()
     assert code == 0
     assert lines[3].split()[:2] == ["risk_scoring", "failed"]
-    assert lines[-1] == ("DECISION refer | no score | rules fired: R5 | status: needs_human_review")
+    assert lines[-1] == (
+        "DECISION refer | no score | rules fired: R5 | status: needs_human_review"
+        " | risk_scoring failed: proposal rejected by the gatekeeper 2 times"
+    )
 
 
 def test_run_command_decision_line_lists_every_fired_rule_not_only_the_deciding_ones(

@@ -124,3 +124,59 @@ def test_submit_every_problem_is_reported_not_only_the_first(rulebook: Rulebook)
     result = submit(an_open_ledger(), rulebook, "intake", proposal)
 
     assert len(result.reasons) == 2
+
+
+# --- A field marked missing although the form states it ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("application", "field", "names"),
+    [
+        ({"has_fire_suppression": False}, "kitchen_suppression", "has_fire_suppression.*false"),
+        ({"prior_claims_reported": 0}, "prior_claims_count", "prior_claims_reported.*0"),
+        ({"has_alarm": True}, "has_alarm", "has_alarm.*true"),
+        ({"year_built": 2008}, "year_built", "year_built.*2008"),
+    ],
+    ids=["boolean_under_an_alias", "zero_under_an_alias", "boolean_own_name", "number_own_name"],
+)
+def test_submit_intake_marking_a_field_missing_that_the_form_states_is_rejected_naming_the_key(
+    rulebook: Rulebook, application: dict[str, object], field: str, names: str
+) -> None:
+    ledger = an_open_ledger(application)
+
+    result = submit(ledger, rulebook, "intake", an_intake_proposal({field: None}))
+
+    assert not result.committed
+    assert len(result.reasons) == 1
+    assert re.search(f"^{field} is marked missing.*{names}", result.reasons[0])
+
+
+@pytest.mark.parametrize(
+    ("application", "field"),
+    [
+        ({"business_name": "Test Co"}, "kitchen_suppression"),
+        ({"has_fire_suppression": "not sure"}, "kitchen_suppression"),
+        ({"has_fire_suppression": None}, "kitchen_suppression"),
+        ({"year_built": "around the eighties"}, "year_built"),
+        ({"year_built": True}, "year_built"),
+        ({"business_type": "llama farm"}, "business_type"),
+        ({"construction_type": "could be brick, could be block"}, "construction_type"),
+    ],
+    ids=[
+        "no_entry_on_the_form",
+        "boolean_answered_in_words",
+        "entry_left_empty",
+        "number_answered_in_words",
+        "number_field_holding_a_boolean",
+        "business_type_outside_the_rulebook",
+        "text_that_needs_judgment",
+    ],
+)
+def test_submit_intake_marking_a_field_missing_is_accepted_when_the_form_needs_judgment(
+    rulebook: Rulebook, application: dict[str, object], field: str
+) -> None:
+    ledger = an_open_ledger(application)
+
+    result = submit(ledger, rulebook, "intake", an_intake_proposal({field: None}))
+
+    assert result == CommitResult(committed=True, reasons=[])

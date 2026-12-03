@@ -10,6 +10,7 @@ from typing import Any
 from casefile.facts import FactValue
 from casefile.llm.port import ToolSpec
 from casefile.lookups.catalog import TOOLS, check_call, tool_spec
+from casefile.lookups.errors import LookupUnavailable
 from casefile.lookups.transform import claims_values, hazard_values, property_values, record_key
 from casefile.paths import DATA_DIR
 from casefile.schemas import LookupResult
@@ -38,4 +39,17 @@ class Lookups:
         return LookupResult(tool=tool, arguments=arguments, found=True, values=values)
 
     def _records(self, tool: str) -> dict[str, Any]:
-        return json.loads((self._data_dir / f"{tool}.json").read_text())["records"]
+        """The tool's records. Anything other than a readable mapping is `LookupUnavailable`."""
+        try:
+            records = json.loads((self._data_dir / f"{tool}.json").read_text())["records"]
+        except OSError as error:
+            raise LookupUnavailable(
+                tool, f"the file could not be opened ({error.strerror})"
+            ) from error
+        except json.JSONDecodeError as error:
+            raise LookupUnavailable(tool, f"not valid JSON at line {error.lineno}") from error
+        except (KeyError, TypeError) as error:
+            raise LookupUnavailable(tool, "it has no 'records' section") from error
+        if not isinstance(records, dict):
+            raise LookupUnavailable(tool, "its 'records' section is not a mapping")
+        return records

@@ -7,7 +7,7 @@ so applicant free text and the business name never reach another agent.
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from casefile.facts import INTAKE_FIELDS, Fact, FactStatus, canonical_field
+from casefile.facts import INTAKE_FIELDS, Fact, FactStatus, canonical_field, form_keys
 from casefile.ledger import CaseRecord
 from casefile.rulebook import Rulebook, risk_fields
 from casefile.schemas import (
@@ -43,7 +43,7 @@ def _only(record: CaseRecord, fields: Iterable[str]) -> list[FactView]:
 def intake_view(record: CaseRecord, rulebook: Rulebook) -> IntakeView:
     required = {canonical_field(name) for name in rulebook.required_fields}
     fields = [
-        FieldSpec(name=name, kind=kind, required=name in required)
+        FieldSpec(name=name, kind=kind, required=name in required, also_called=form_keys(name))
         for name, kind in INTAKE_FIELDS.items()
     ]
     business_types = rulebook.allowed_business_types + rulebook.excluded_business_types

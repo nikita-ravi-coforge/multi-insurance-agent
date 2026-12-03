@@ -14,13 +14,47 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from casefile.ledger import CaseRecord, Event, project
-from casefile.llm.port import LLMClient, LLMError, LLMReply, LLMRequest
+from casefile.llm.port import Attempt, LLMClient, LLMError, LLMReply, LLMRequest
 
 Timer = Callable[[], float]
 
 
 def _ms(seconds: float) -> int:
     return round(seconds * 1000)
+
+
+def _attempt_calls(
+    attempts: tuple[Attempt, ...], reply: LLMReply | None
+) -> list[dict[str, JsonValue]]:
+    """One call record per attempt a retrying client made. The last one carries the reply."""
+    calls: list[dict[str, JsonValue]] = []
+    for number, attempt in enumerate(attempts, 1):
+        call = {"model": attempt.model, "role": attempt.role, "attempt": number}
+        call |= {"waited_ms": attempt.waited_ms, "duration_ms": attempt.duration_ms}
+        if attempt.error is not None:
+            calls.append(call | {"error": attempt.error})
+        elif reply is not None:
+            usage = {"input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens}
+            calls.append(call | usage | {"model": reply.model})
+    return calls
+
+
+def failure_summary(attempts: tuple[Attempt, ...]) -> str:
+    """The attempts a failed model call really made, counted per model.
+
+    Built from what was recorded, so it follows the configured retries and fallback.
+    """
+    counts: dict[tuple[str, str], int] = {}
+    for attempt in attempts:
+        key = (attempt.role, attempt.model)
+        counts[key] = counts.get(key, 0) + 1
+    total = max(len(attempts), 1)
+    parts = [
+        f"{n} on {'fallback ' if role == 'fallback' else ''}{model}"
+        for (role, model), n in counts.items()
+    ]
+    detail = f" ({', '.join(parts)})" if parts else ""
+    return f"failed after {total} attempt{'s' if total != 1 else ''}{detail}"
 
 
 class Tracer:
@@ -42,11 +76,12 @@ class Tracer:
             reply = self._inner.complete(request)
         except LLMError as error:
             failed = {"error": f"{type(error).__name__}: {error}"}
-            self._calls.append(failed | {"duration_ms": _ms(self._timer() - began)})
+            bare = [failed | {"duration_ms": _ms(self._timer() - began)}]
+            self._calls += _attempt_calls(error.attempts, None) or bare
             raise
         usage = {"input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens}
-        took = {"duration_ms": _ms(self._timer() - began)}
-        self._calls.append({"model": reply.model} | usage | took)
+        bare = [{"model": reply.model} | usage | {"duration_ms": _ms(self._timer() - began)}]
+        self._calls += _attempt_calls(reply.attempts, reply) or bare
         return reply
 
     def measured(self) -> dict[str, JsonValue]:
@@ -111,7 +146,10 @@ def _errors(group: list[Event], end: dict[str, JsonValue]) -> list[str]:
         for n, call in enumerate(end.get("model_calls", []), 1)
         if "error" in call
     ]
-    return errors + ([f"step failed: {end['error']}"] if "error" in end else [])
+    if "error" not in end:
+        return errors
+    counted = f"; {end['failure']}" if "failure" in end else ""
+    return [*errors, f"step failed: {end['error']}{counted}"]
 
 
 def _output(group: list[Event]) -> dict[str, JsonValue] | None:
@@ -119,6 +157,11 @@ def _output(group: list[Event]) -> dict[str, JsonValue] | None:
     if not committed:
         return None
     return {k: v for k, v in committed[-1].data.items() if k not in ("step", "agent")}
+
+
+def _model_retries(calls: list[dict[str, JsonValue]]) -> int:
+    """Model calls that were another try at the same request (a retry or the fallback)."""
+    return sum(1 for call in calls if call.get("attempt", 1) > 1)
 
 
 def _entry(group: list[Event]) -> TraceEntry:
@@ -134,7 +177,7 @@ def _entry(group: list[Event]) -> TraceEntry:
         tokens_used=end.get("tokens_used", _NO_TOKENS),
         timestamp=started.timestamp,
         errors=_errors(group, end),
-        retries=max(end.get("attempts", 1) - 1, 0),
+        retries=max(end.get("attempts", 1) - 1, 0) + _model_retries(end.get("model_calls", [])),
         status=_END[ends[-1].type] if ends else "unfinished",
         model_calls=end.get("model_calls", []),
     )
@@ -150,7 +193,7 @@ def trace_entries(events: Iterable[Event]) -> list[TraceEntry]:
 WIDTH = 108  # wide enough for a fact row, narrow enough for a screenshot
 _RULE = "=" * WIDTH
 _KEY = 20
-_SMALL = 80  # a record this short is listed by its first value only
+_SMALL = 110  # a record this short is listed by its first value only
 
 
 def _show(value: JsonValue) -> str:
@@ -221,13 +264,38 @@ def _measure_lines(entry: TraceEntry) -> list[str]:
     ]
 
 
+def _attempt_line(number: int, call: dict[str, JsonValue]) -> str:
+    who = (
+        f"{call.get('role', '-'):<9} {call.get('model', '-'):<18} attempt {call.get('attempt', 1)}"
+    )
+    start = f"    {number}  {who}  waited {call.get('waited_ms', 0):>5,} ms"
+    if "error" in call:
+        return _cut(f"{start}  failed  {call['error']}")
+    used = f"{call['input_tokens']:,} in + {call['output_tokens']:,} out"
+    return _cut(f"{start}  ok      {used}")
+
+
+def attempt_lines(entry: TraceEntry) -> list[str]:
+    """Shown only when a call failed or was tried again: one line per model call."""
+    calls = entry.model_calls
+    if not any("error" in call or call.get("attempt", 1) > 1 for call in calls):
+        return []
+    head = "  ATTEMPTS  every model call of this step, in order"
+    return [head, *(_attempt_line(n, call) for n, call in enumerate(calls, 1))]
+
+
+def _error_lines(error: str) -> list[str]:
+    """An error in full, as a bullet that wraps onto indented lines."""
+    return textwrap.wrap(error, WIDTH, initial_indent="    - ", subsequent_indent="      ")
+
+
 def _step_lines(number: int, entry: TraceEntry) -> list[str]:
     lines = [f"STEP {number}  {entry.step}  ({entry.agent})  {entry.status}"]
-    lines += _measure_lines(entry)
+    lines += _measure_lines(entry) + attempt_lines(entry)
     lines += ["  INPUT     what the agent received", *_section(entry.input)]
     lines += _output_lines(entry.output)
     if entry.errors:
-        lines += ["  ERRORS", *(_cut(f"    - {error}") for error in entry.errors)]
+        lines += ["  ERRORS", *(line for error in entry.errors for line in _error_lines(error))]
     return [*lines, ""]
 
 
