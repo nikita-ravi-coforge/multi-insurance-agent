@@ -1,0 +1,16 @@
+[
+  {
+    "input_tokens": 2100,
+    "output_tokens": 110,
+    "model": "scripted-strong",
+    "data": {
+      "decision": "approve",
+      "rationale": "No rule fired and the score is in the approve band. Sprinklers are verified, an alarm is reported and no claims are on record.",
+      "rule_ids": [],
+      "fact_ids": [
+        "f-019",
+        "f-023"
+      ]
+    }
+  }
+]

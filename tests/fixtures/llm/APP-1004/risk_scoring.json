@@ -1,0 +1,20 @@
+[
+  {
+    "input_tokens": 3600,
+    "output_tokens": 90,
+    "model": "scripted-strong",
+    "data": {
+      "factors": [
+        {
+          "factor_id": "F_PROTECTED_AND_CLAIM_FREE",
+          "weight": -0.07,
+          "fact_ids": [
+            "f-019",
+            "f-011",
+            "f-023"
+          ]
+        }
+      ]
+    }
+  }
+]

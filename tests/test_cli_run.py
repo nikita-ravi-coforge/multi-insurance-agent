@@ -17,7 +17,7 @@ APPLICATION = str(APPLICATIONS / f"{CASE}.json")
 
 def _run(tmp_path: Path, *extra: str, llm: FakeLLM | None = None) -> int:
     arguments = ["run", APPLICATION, "--runs-dir", str(tmp_path), *extra]
-    return main(arguments, llm=llm or scripted_llm(CASE))
+    return main(arguments, llm=llm or scripted_llm(CASE), sleep=lambda _: None)
 
 
 def test_run_command_writes_the_ledger_named_after_the_case_and_exits_zero(tmp_path: Path) -> None:
@@ -108,7 +108,7 @@ def test_run_command_unreadable_application_exits_two_with_a_clear_message(
 def test_run_command_model_error_exits_one_and_says_which_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code = _run(tmp_path, llm=FakeLLM({"intake": [LLMTimeout("no answer in 30 s")]}))
+    code = _run(tmp_path, llm=FakeLLM({"intake": [LLMTimeout("no answer in 30 s")] * 3}))
 
     captured = capsys.readouterr()
     assert code == 1

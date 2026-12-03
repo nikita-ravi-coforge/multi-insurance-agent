@@ -1,0 +1,92 @@
+[
+  {
+    "input_tokens": 3090,
+    "output_tokens": 445,
+    "model": "scripted-fast",
+    "data": {
+      "facts": [
+        {
+          "field": "business_name",
+          "value": "Velvet Shears Salon",
+          "status": "self_reported"
+        },
+        {
+          "field": "business_type",
+          "value": "salon",
+          "status": "self_reported"
+        },
+        {
+          "field": "years_in_operation",
+          "value": 5,
+          "status": "self_reported"
+        },
+        {
+          "field": "address.street",
+          "value": "88 Harbor Avenue",
+          "status": "self_reported"
+        },
+        {
+          "field": "address.city",
+          "value": "Port Linden",
+          "status": "self_reported"
+        },
+        {
+          "field": "address.state",
+          "value": "NJ",
+          "status": "self_reported"
+        },
+        {
+          "field": "address.zip",
+          "value": "08804",
+          "status": "self_reported"
+        },
+        {
+          "field": "year_built",
+          "value": 2008,
+          "status": "self_reported"
+        },
+        {
+          "field": "construction_type",
+          "value": "masonry",
+          "status": "self_reported"
+        },
+        {
+          "field": "has_sprinklers",
+          "value": true,
+          "status": "self_reported"
+        },
+        {
+          "field": "has_alarm",
+          "value": true,
+          "status": "self_reported"
+        },
+        {
+          "field": "cooking_on_premises",
+          "value": false,
+          "status": "self_reported"
+        },
+        {
+          "field": "kitchen_suppression",
+          "value": false,
+          "status": "self_reported"
+        },
+        {
+          "field": "building_limit",
+          "value": 200000,
+          "status": "self_reported"
+        },
+        {
+          "field": "contents_limit",
+          "value": 60000,
+          "status": "self_reported"
+        },
+        {
+          "field": "prior_claims_count",
+          "value": 0,
+          "status": "self_reported"
+        }
+      ],
+      "injection_flagged": false
+    }
+  }
+]
