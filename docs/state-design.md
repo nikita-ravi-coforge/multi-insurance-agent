@@ -78,19 +78,19 @@ against measured traces in Part 4.
 | Model calls, normal path | 4 agent calls, plus up to 4 enrichment tool turns (8 at most) |
 | Model calls, worst case | Each step may be rerun once after a gatekeeper rejection, and each call may be retried per the environment settings |
 | Latency | Under 30 seconds end to end |
-| Cost, normal path | At most $0.15 |
-| Cost, ceiling | At most $0.40, including a rerun and retries; a case above this is reported |
+| Cost, normal path | At most $0.05 |
+| Cost, ceiling | At most $0.15, including a rerun and retries; a case above this is reported |
 
-How the cost target was estimated. Token counts are guesses made before building, and
-the strong tier's output includes its thinking tokens.
+How the cost target was estimated. Token counts are guesses made before building, with
+thinking off (the default), so output is the reply only.
 
 | Step | Tier | Calls | Input tokens | Output tokens | Estimated cost |
 |---|---|---|---|---|---|
 | intake | fast | 1 | 1,500 | 600 | $0.0005 |
 | enrichment | fast | up to 5 | 10,000 | 800 | $0.0014 |
-| risk_scoring | strong | 1 | 3,000 | 2,500 | $0.0620 |
-| recommendation | strong | 1 | 2,500 | 1,500 | $0.0400 |
-| **Total** | | up to 8 | 17,000 | 5,400 | **about $0.10** |
+| risk_scoring | strong | 1 | 3,000 | 1,000 | $0.0160 |
+| recommendation | strong | 1 | 2,500 | 800 | $0.0130 |
+| **Total** | | up to 8 | 17,000 | 3,200 | **about $0.03** |
 
-The same token counts with every step on the strong tier come to about $0.18, so the
-tier split is what keeps a case inside the target.
+The same token counts with every step on the strong tier come to about $0.07, so the
+tier split roughly halves the cost of a case.
