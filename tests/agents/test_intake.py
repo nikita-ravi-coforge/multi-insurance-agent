@@ -1,13 +1,17 @@
 """intake_agent against the scripted client: one model call, a proposal back, no writes."""
 
-from typing import Any
+from typing import Any, get_args
+
+import pytest
 
 from casefile.agents.intake import intake_agent
+from casefile.facts import Kind
 from casefile.gatekeeper import CommitResult, submit
 from casefile.ledger import Ledger, project
 from casefile.llm.fake import FakeLLM
+from casefile.prompts import load_prompt
 from casefile.rulebook import Rulebook
-from casefile.schemas import IntakeProposal, IntakeView, ProposedFact
+from casefile.schemas import FieldSpec, IntakeProposal, IntakeView, ProposedFact
 from casefile.views import intake_view
 from tests.builders import an_open_ledger
 
@@ -100,3 +104,18 @@ def test_intake_agent_with_feedback_puts_every_reason_in_the_user_message(
         "- has_sprinklers must be a boolean value, got 'yes'\n- year_built is given twice"
     )
     assert '"business_name": "Quillfeather Coffee Roasters"' in content
+
+
+def _contract_terms() -> list[str]:
+    """Every name the model must know to read the view and write the proposal."""
+    models = (IntakeView, FieldSpec, IntakeProposal, ProposedFact)
+    keys = [name for model in models for name in model.model_fields]
+    statuses = get_args(ProposedFact.model_fields["status"].annotation)
+    return sorted({*keys, *statuses, *get_args(Kind)})
+
+
+@pytest.mark.parametrize("term", _contract_terms())
+def test_intake_prompt_names_every_term_of_the_view_and_the_proposal(term: str) -> None:
+    prompt = load_prompt("intake")
+
+    assert f"`{term}`" in prompt
