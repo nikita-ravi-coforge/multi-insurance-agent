@@ -4,7 +4,8 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -12,14 +13,15 @@ from dotenv import load_dotenv
 from pydantic import JsonValue
 
 from casefile.ledger import LedgerError, read_events
+from casefile.llm.fake import Fault, FaultInjector, FaultSpecError, parse_fault
 from casefile.llm.port import LLMClient, LLMError
-from casefile.llm.registry import build_client
+from casefile.llm.registry import build_client, compose
 from casefile.llm.settings import SettingsError, load_settings
 from casefile.lookups import Lookups
 from casefile.paths import CONFIG_DIR
 from casefile.pipeline import CaseOutcome, case_id_of, run_case
 from casefile.rulebook import RulebookError, load_rulebook
-from casefile.tracing import render_trace, score_text, trace_entries
+from casefile.tracing import attempt_lines, render_trace, score_text, trace_entries
 
 
 class CliError(Exception):
@@ -36,10 +38,22 @@ def _read_application(path: Path) -> dict[str, JsonValue]:
     return application
 
 
-def _real_client() -> LLMClient:
-    """The client the environment asks for. `.env` in the working directory is read first."""
-    load_dotenv(Path(".env"))
-    return build_client(load_settings(os.environ, CONFIG_DIR / "models.yaml"))
+def _client(args: argparse.Namespace, fault: Fault | None) -> LLMClient:
+    """The retrying client the run uses, with the fault (if any) injected beneath the retries.
+
+    Without a client from the caller, `.env` in the working directory is read and the
+    configured adapter is built. A client from the caller (tests) is wrapped the same way.
+    """
+
+    def wrap(client: LLMClient) -> LLMClient:
+        return FaultInjector(client, fault) if fault else client
+
+    if args.llm is None:
+        load_dotenv(Path(".env"))
+    settings = load_settings(os.environ, CONFIG_DIR / "models.yaml")
+    if args.llm is None:
+        return build_client(settings, wrap=wrap, sleep=args.sleep)
+    return compose(settings, args.llm, wrap=wrap, sleep=args.sleep)
 
 
 def _summary(outcome: CaseOutcome, ledger_path: Path) -> str:
@@ -48,6 +62,7 @@ def _summary(outcome: CaseOutcome, ledger_path: Path) -> str:
     for entry in trace_entries(outcome.events):
         tokens = f"{entry.tokens_used['total']:,} tokens"
         lines.append(f"  {entry.step:<15}{entry.status:<11}{tokens:>14}{entry.duration_ms:>9,} ms")
+        lines += [f"  {line}" for line in attempt_lines(entry)[1:]]
     rules = ", ".join(rule.rule_id for rule in record.fired_rules) or "none"
     decision = f"DECISION {record.decision} | {score_text(record)} | rules fired: {rules}"
     return "\n".join([*lines, f"LEDGER {ledger_path}", f"{decision} | status: {record.status}"])
@@ -57,7 +72,7 @@ def _run(args: argparse.Namespace) -> int:
     application = _read_application(args.application)
     rulebook = load_rulebook(CONFIG_DIR / "underwriting_rules.yaml")
     as_of = args.as_of or date.today()
-    llm = args.llm or _real_client()
+    llm = _client(args, parse_fault(args.inject_fault) if args.inject_fault else None)
     ledger_path = args.runs_dir / f"{case_id_of(application)}.jsonl"
     outcome = run_case(
         application,
@@ -87,6 +102,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("application", type=Path, help="an application file (JSON)")
     run.add_argument("--as-of", type=date.fromisoformat, help="evaluation date, YYYY-MM-DD")
     run.add_argument("--runs-dir", type=Path, default=Path("runs"), help="where the ledger goes")
+    run.add_argument(
+        "--inject-fault",
+        metavar="STEP:KIND[:COUNT]",
+        help="fail a step's model calls, for example risk_scoring:timeout:1 (a drill)",
+    )
     run.set_defaults(run=_run)
     trace = commands.add_parser("trace", help="print the trace of one case from its ledger")
     trace.add_argument("ledger", type=Path, help="a ledger file, for example runs/<case>.jsonl")
@@ -95,13 +115,18 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None, *, llm: LLMClient | None = None) -> int:
-    """Run a command. `llm` replaces the client built from the environment (for tests)."""
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    llm: LLMClient | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Run a command. For tests, `llm` replaces the configured adapter and `sleep` the wait."""
     args = _parser().parse_args(argv)
-    args.llm = llm
+    args.llm, args.sleep = llm, sleep
     try:
         return args.run(args)
-    except (CliError, LedgerError, SettingsError, RulebookError) as error:
+    except (CliError, FaultSpecError, LedgerError, SettingsError, RulebookError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     except LLMError as error:

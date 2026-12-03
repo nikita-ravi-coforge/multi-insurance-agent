@@ -254,7 +254,7 @@ def _attempt_line(number: int, call: dict[str, JsonValue]) -> str:
     return _cut(f"    {number}  {who}  ok      {used}{waited}")
 
 
-def _attempt_lines(entry: TraceEntry) -> list[str]:
+def attempt_lines(entry: TraceEntry) -> list[str]:
     """Shown only when a call failed or was tried again: one line per model call."""
     calls = entry.model_calls
     if not any("error" in call or call.get("attempt", 1) > 1 for call in calls):
@@ -265,7 +265,7 @@ def _attempt_lines(entry: TraceEntry) -> list[str]:
 
 def _step_lines(number: int, entry: TraceEntry) -> list[str]:
     lines = [f"STEP {number}  {entry.step}  ({entry.agent})  {entry.status}"]
-    lines += _measure_lines(entry) + _attempt_lines(entry)
+    lines += _measure_lines(entry) + attempt_lines(entry)
     lines += ["  INPUT     what the agent received", *_section(entry.input)]
     lines += _output_lines(entry.output)
     if entry.errors:
