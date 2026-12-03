@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -8,7 +9,16 @@ from casefile.agents.enrichment import enrichment_agent
 from casefile.gatekeeper import submit
 from casefile.ledger import Ledger, project
 from casefile.llm.fake import FakeLLM
-from casefile.llm.port import LLMRequest, Message, ToolCall, ToolSpec
+from casefile.llm.port import (
+    LLMBadReply,
+    LLMClient,
+    LLMReply,
+    LLMRequest,
+    LLMTimeout,
+    Message,
+    ToolCall,
+    ToolSpec,
+)
 from casefile.llm.routing import tier_for
 from casefile.lookups import Lookups
 from casefile.prompts import load_prompt, user_message
@@ -293,3 +303,98 @@ def test_enrichment_agent_with_feedback_puts_the_rejection_reasons_in_both_conve
     assert closing.messages[0].content.startswith(user_message(view, feedback).content)
     assert [reason in closing.messages[0].content for reason in feedback] == [True, True]
     assert _summary(closing)["lookups"] == [THREE_LOOKUPS[2].model_dump(mode="json")]
+
+
+def test_enrichment_agent_lookup_that_finds_nothing_is_proposed_as_not_found(
+    view: EnrichmentView, lookups: RecordingLookups, ledger: Ledger, rulebook: Rulebook
+) -> None:
+    elsewhere = {"zip": "00002"}
+    call = ToolCall(id="c1", name="location_hazard", arguments=elsewhere)
+    llm = FakeLLM({"enrichment": [[call], "Done.", NO_CONFLICTS]})
+
+    proposal = enrichment_agent(view, llm=llm, lookups=lookups)
+
+    not_found = LookupResult(tool="location_hazard", arguments=elsewhere, found=False, values={})
+    assert proposal == EnrichmentProposal(lookups=[not_found], conflicting_fields=[])
+    assert json.loads(llm.requests[1].messages[-1].content) == not_found.model_dump(mode="json")
+    assert submit(ledger, rulebook, "enrichment", proposal).committed is True
+    assert "lookup.location_hazard" in _missing_lookups(ledger)
+
+
+@pytest.mark.parametrize(
+    "closing_reply",
+    [
+        "I found no conflicts.",
+        {},
+        {"conflicting_fields": "year_built"},
+        {"conflicting_fields": [], "lookups": []},
+    ],
+    ids=["not_json", "missing_field", "wrong_type", "extra_field"],
+)
+def test_enrichment_agent_unusable_closing_reply_raises_bad_reply_without_asking_again(
+    view: EnrichmentView, lookups: RecordingLookups, closing_reply: str | dict[str, Any]
+) -> None:
+    llm = FakeLLM({"enrichment": [[HAZARD_CALL], "Done.", closing_reply, NO_CONFLICTS]})
+
+    with pytest.raises(LLMBadReply):
+        enrichment_agent(view, llm=llm, lookups=lookups)
+
+    assert len(llm.requests) == 3
+
+
+def test_enrichment_agent_model_error_in_the_tool_loop_propagates_without_a_retry(
+    view: EnrichmentView, lookups: RecordingLookups
+) -> None:
+    llm = FakeLLM({"enrichment": [[HAZARD_CALL], LLMTimeout("too slow"), "Done.", NO_CONFLICTS]})
+
+    with pytest.raises(LLMTimeout, match="too slow"):
+        enrichment_agent(view, llm=llm, lookups=lookups)
+
+    assert len(llm.requests) == 2
+    assert lookups.executed == [("location_hazard", ZIP)]
+
+
+class OpaqueLLM:
+    """A scripted client whose assistant turns carry a provider payload, as a real adapter's do."""
+
+    def __init__(self, inner: FakeLLM, opaque: dict[str, Any]) -> None:
+        self.inner = inner
+        self._opaque = opaque
+
+    def complete(self, request: LLMRequest) -> LLMReply:
+        reply = self.inner.complete(request)
+        return replace(reply, message=reply.message.model_copy(update={"opaque": self._opaque}))
+
+
+def test_enrichment_agent_assistant_turn_is_replayed_with_its_opaque_payload_intact(
+    view: EnrichmentView, lookups: RecordingLookups
+) -> None:
+    opaque = {"provider": "stub", "content": [{"type": "thinking", "signature": "s1"}]}
+    llm = OpaqueLLM(FakeLLM({"enrichment": [[HAZARD_CALL], "Done.", NO_CONFLICTS]}), opaque)
+
+    enrichment_agent(view, llm=llm, lookups=lookups)
+
+    assert llm.inner.requests[1].messages[1] == Message(
+        role="assistant", tool_calls=[HAZARD_CALL], opaque=opaque
+    )
+
+
+@pytest.mark.live
+def test_enrichment_agent_live_model_looks_up_the_stated_address_and_the_proposal_commits(
+    live_llm: LLMClient, rulebook: Rulebook
+) -> None:
+    stated = {"address.street": "14 Alder Street", "address.zip": "08801", "year_built": 1995}
+    ledger = a_case_after_intake(rulebook, stated)
+    view = enrichment_view(project(ledger.events), rulebook)
+    lookups = Lookups(as_of=AS_OF, lookback_years=rulebook.claims_lookback_years)
+
+    proposal = enrichment_agent(view, llm=live_llm, lookups=lookups)
+
+    assert 1 <= len(proposal.lookups) <= MAX_LOOKUP_CALLS
+    assert {lookup.tool for lookup in proposal.lookups} == {
+        "property_record",
+        "claims_history",
+        "location_hazard",
+    }
+    assert {lookup.found for lookup in proposal.lookups} == {True}
+    assert submit(ledger, rulebook, "enrichment", proposal).committed is True
