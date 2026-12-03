@@ -3,13 +3,14 @@
 Every rule value is read from the rulebook file. Nothing here repeats one.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from casefile.facts import Fact, FactStatus, FactValue, is_lookup_backed
 from casefile.schemas import ChosenFactor, Decision
 
 
@@ -95,11 +96,20 @@ class Rulebook(_Strict):
 def load_rulebook(path: Path) -> Rulebook:
     try:
         raw = yaml.safe_load(path.read_text())
-        return Rulebook.model_validate(raw)
+        rulebook = Rulebook.model_validate(raw)
     except OSError as error:
         raise RulebookError(f"cannot read rulebook {path}: {error}") from error
     except (yaml.YAMLError, ValidationError) as error:
         raise RulebookError(f"invalid rulebook {path}: {error}") from error
+    _check_every_rule_has_code(rulebook, path)
+    return rulebook
+
+
+def _check_every_rule_has_code(rulebook: Rulebook, path: Path) -> None:
+    """A rule added to the file without a predicate here must not be skipped silently."""
+    unknown = [rule.id for rule in rulebook.knockout_rules if rule.id not in _KNOCKOUTS]
+    if unknown:
+        raise RulebookError(f"rulebook {path} has rules with no code: {', '.join(unknown)}")
 
 
 # --- Bands and score -----------------------------------------------------------------
@@ -158,3 +168,59 @@ def is_material_conflict(rulebook: Rulebook, field: str, stated: object, looked_
     if isinstance(stated, str) and isinstance(looked_up, str):
         return stated.strip().lower() != looked_up.strip().lower()
     return stated != looked_up
+
+
+# --- Knock-out rules -----------------------------------------------------------------
+
+Facts = Mapping[str, Fact]
+
+
+def _value(facts: Facts, field: str, *, lookup_only: bool = False) -> FactValue:
+    """The current value of a field, or None when it is unknown or not trusted enough."""
+    fact = facts.get(field)
+    if fact is None or fact.status is FactStatus.MISSING:
+        return None
+    if lookup_only and not is_lookup_backed(fact):
+        return None
+    return fact.value
+
+
+def _rule_value(rule: KnockoutRule, facts: Facts, field: str) -> FactValue:
+    lookup_only = rule.requires_verified_facts and field not in rule.self_reported_inputs
+    return _value(facts, field, lookup_only=lookup_only)
+
+
+def _k1(rulebook: Rulebook, rule: KnockoutRule, facts: Facts) -> bool:
+    cooking = _rule_value(rule, facts, "cooking_on_premises")
+    suppression = _rule_value(rule, facts, "kitchen_suppression")
+    return cooking is True and suppression is False
+
+
+def _k2(rulebook: Rulebook, rule: KnockoutRule, facts: Facts) -> bool:
+    result = _rule_value(rule, facts, "inspection_result")
+    open_violations = _rule_value(rule, facts, "open_violations")
+    return result == "fail" and _is_number(open_violations) and open_violations > 0
+
+
+def _k3(rulebook: Rulebook, rule: KnockoutRule, facts: Facts) -> bool:
+    fire_claims = _rule_value(rule, facts, "fire_claims_count")
+    return _is_number(fire_claims) and rule.threshold is not None and fire_claims >= rule.threshold
+
+
+def _k4(rulebook: Rulebook, rule: KnockoutRule, facts: Facts) -> bool:
+    return _rule_value(rule, facts, "business_type") in rulebook.excluded_business_types
+
+
+_KNOCKOUTS: dict[str, Callable[[Rulebook, KnockoutRule, Facts], bool]] = {
+    "K1": _k1,
+    "K2": _k2,
+    "K3": _k3,
+    "K4": _k4,
+}
+
+
+def fired_knockouts(rulebook: Rulebook, facts: Facts) -> list[str]:
+    """Ids of the knock-out rules that fire, in rulebook order."""
+    return [
+        rule.id for rule in rulebook.knockout_rules if _KNOCKOUTS[rule.id](rulebook, rule, facts)
+    ]
