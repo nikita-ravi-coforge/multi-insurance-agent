@@ -31,11 +31,10 @@ def test_load_rulebook_k1_lists_which_inputs_must_be_verified(rulebook: Rulebook
 def test_load_rulebook_unknown_key_fails_with_file_name(tmp_path: Path) -> None:
     path = _write(tmp_path, auto_aprove_limit=5)
 
-    with pytest.raises(RulebookError, match=r"rules\.yaml.*auto_aprove_limit"):
+    with pytest.raises(RulebookError, match=r"(?s)rules\.yaml.*auto_aprove_limit"):
         load_rulebook(path)
 
 
 def test_load_rulebook_missing_file_fails_with_path(tmp_path: Path) -> None:
     with pytest.raises(RulebookError, match="nowhere.yaml"):
         load_rulebook(tmp_path / "nowhere.yaml")
-
