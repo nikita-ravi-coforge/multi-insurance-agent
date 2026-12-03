@@ -154,7 +154,10 @@ def test_run_command_decision_line_of_a_failed_step_names_the_rule_and_has_no_sc
     lines = capsys.readouterr().out.splitlines()
     assert code == 0
     assert lines[3].split()[:2] == ["risk_scoring", "failed"]
-    assert lines[-1] == ("DECISION refer | no score | rules fired: R5 | status: needs_human_review")
+    assert lines[-1] == (
+        "DECISION refer | no score | rules fired: R5 | status: needs_human_review"
+        " | risk_scoring failed: proposal rejected by the gatekeeper 2 times"
+    )
 
 
 def test_run_command_decision_line_lists_every_fired_rule_not_only_the_deciding_ones(

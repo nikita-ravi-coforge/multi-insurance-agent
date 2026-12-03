@@ -14,7 +14,7 @@ from pydantic import JsonValue
 
 from casefile.ledger import LedgerError, read_events
 from casefile.llm.fake import Fault, FaultInjector, FaultSpecError, parse_fault
-from casefile.llm.port import LLMClient, LLMError
+from casefile.llm.port import LLMClient
 from casefile.llm.registry import build_client, compose
 from casefile.llm.settings import SettingsError, load_settings
 from casefile.lookups import Lookups
@@ -56,6 +56,17 @@ def _client(args: argparse.Namespace, fault: Fault | None) -> LLMClient:
     return compose(settings, args.llm, args.llm, wrap=wrap, sleep=args.sleep)
 
 
+def _failed_step(outcome: CaseOutcome) -> dict[str, JsonValue] | None:
+    failed = [event.data for event in outcome.events if event.type == "step_failed"]
+    return failed[0] if failed else None
+
+
+def _failure_text(failed: dict[str, JsonValue]) -> str:
+    """`<step> failed after N attempts (...)`, from the attempts recorded for that step."""
+    reason = failed.get("failure") or f"failed: {failed['error']}"
+    return f"{failed['step']} {reason}"
+
+
 def _summary(outcome: CaseOutcome, ledger_path: Path) -> str:
     record = outcome.record
     lines = [f"CASE {record.case_id}   as of {record.as_of.isoformat()}"]
@@ -65,7 +76,27 @@ def _summary(outcome: CaseOutcome, ledger_path: Path) -> str:
         lines += [f"  {line}" for line in attempt_lines(entry)[1:]]
     rules = ", ".join(rule.rule_id for rule in record.fired_rules) or "none"
     decision = f"DECISION {record.decision} | {score_text(record)} | rules fired: {rules}"
-    return "\n".join([*lines, f"LEDGER {ledger_path}", f"{decision} | status: {record.status}"])
+    parts = [decision, f"status: {record.status}"]
+    failed = _failed_step(outcome)
+    parts += [_failure_text(failed)] if failed else []
+    return "\n".join([*lines, f"LEDGER {ledger_path}", " | ".join(parts)])
+
+
+_CONFIGURATION_ERROR = (
+    "configuration error: the provider rejected the {step} request ({error}). "
+    "It was not retried, because the same request would be rejected again. "
+    "Check the API key, the model ids and the provider in .env. "
+    "The case was referred for human review."
+)
+
+
+def _exit_code(outcome: CaseOutcome) -> int:
+    """0 when the run ended as designed. 3 when the provider rejected a request outright."""
+    failed = _failed_step(outcome)
+    if failed is None or failed.get("kind") != "configuration":
+        return 0
+    print(_CONFIGURATION_ERROR.format(**failed), file=sys.stderr)
+    return 3
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -83,7 +114,7 @@ def _run(args: argparse.Namespace) -> int:
         ledger_path=ledger_path,
     )
     print(_summary(outcome, ledger_path))
-    return 0
+    return _exit_code(outcome)
 
 
 def _trace(args: argparse.Namespace) -> int:
@@ -129,6 +160,3 @@ def main(
     except (CliError, FaultSpecError, LedgerError, SettingsError, RulebookError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    except LLMError as error:
-        print(f"error: the model call failed: {type(error).__name__}: {error}", file=sys.stderr)
-        return 1
