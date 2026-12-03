@@ -13,7 +13,13 @@ from casefile.llm.routing import tier_for
 from casefile.lookups import Lookups
 from casefile.prompts import load_prompt, user_message
 from casefile.rulebook import Rulebook
-from casefile.schemas import EnrichmentFindings, EnrichmentProposal, EnrichmentView, LookupResult
+from casefile.schemas import (
+    MAX_LOOKUP_CALLS,
+    EnrichmentFindings,
+    EnrichmentProposal,
+    EnrichmentView,
+    LookupResult,
+)
 from casefile.views import enrichment_view
 from tests.builders import AS_OF, CLEAN_LOOKUPS, a_case_after_intake
 
@@ -232,3 +238,43 @@ def test_enrichment_agent_invalid_tool_call_is_not_executed_and_the_error_goes_b
     assert _summary(llm.requests[-1])["not_executed"] == [
         {"tool": tool, "arguments": arguments, "reason": answer.content}
     ]
+
+
+def _hazard_calls(*ids: str) -> list[ToolCall]:
+    return [ToolCall(id=call_id, name="location_hazard", arguments=ZIP) for call_id in ids]
+
+
+def _bad_calls(*ids: str) -> list[ToolCall]:
+    return [ToolCall(id=call_id, name="credit_score", arguments=ZIP) for call_id in ids]
+
+
+@pytest.mark.parametrize(
+    ("turns", "executed"),
+    [
+        ([_hazard_calls("a", "b", "c", "d", "e", "f")], 4),
+        ([_hazard_calls("a", "b"), _hazard_calls("c", "d", "e")], 4),
+        ([_hazard_calls("a", "b", "c"), _hazard_calls("d")], 4),
+        ([_bad_calls("a", "b"), _hazard_calls("c", "d", "e")], 2),
+        ([_bad_calls("a", "b", "c", "d")], 0),
+    ],
+    ids=[
+        "six_in_one_turn",
+        "five_across_two_turns",
+        "exactly_four_ends_the_loop",
+        "invalid_calls_count_toward_the_cap",
+        "four_invalid_calls_end_the_loop",
+    ],
+)
+def test_enrichment_agent_more_tool_calls_than_the_cap_executes_only_up_to_the_cap(
+    view: EnrichmentView, lookups: RecordingLookups, turns: list[list[ToolCall]], executed: int
+) -> None:
+    llm = FakeLLM({"enrichment": [*turns, NO_CONFLICTS]})
+
+    proposal = enrichment_agent(view, llm=llm, lookups=lookups)
+
+    asked = sum(len(turn) for turn in turns)
+    assert MAX_LOOKUP_CALLS == 4
+    assert lookups.executed == [("location_hazard", ZIP)] * executed
+    assert len(proposal.lookups) == executed
+    assert len(llm.requests) == len(turns) + 1
+    assert len(_summary(llm.requests[-1])["not_executed"]) == asked - executed
