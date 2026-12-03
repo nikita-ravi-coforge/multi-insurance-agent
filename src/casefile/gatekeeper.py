@@ -23,8 +23,12 @@ from casefile.facts import (
 from casefile.ledger import CaseRecord, Ledger, project
 from casefile.rulebook import (
     Rulebook,
+    RulebookError,
+    Verdict,
+    allowed_proposals,
     applicable_factors,
     band_for,
+    decide,
     factor_fields,
     find_factor,
     is_material_conflict,
@@ -43,6 +47,7 @@ from casefile.schemas import (
     StepName,
 )
 
+_KINDS = ("knockout", "refer")
 _MAX_TEXT_LENGTH = 80  # a field value is a short label, never a passage of free text
 
 _PROPOSAL_TYPES: dict[str, type] = {
@@ -249,6 +254,62 @@ def _stamp_risk_scoring(
     return [], {"score": score, "band": band_for(rulebook, score)}
 
 
+# --- Recommendation --------------------------------------------------------------------
+
+
+def code_verdict(record: CaseRecord, rulebook: Rulebook) -> Verdict:
+    """The decision code reaches from the record, before any proposal is considered."""
+    fired = {kind: [r.rule_id for r in record.fired_rules if r.kind == kind] for kind in _KINDS}
+    return decide(
+        rulebook,
+        step_failed=record.failed_step is not None,
+        knockouts=fired["knockout"],
+        refer_rules=fired["refer"],
+        score=record.score,
+    )
+
+
+def _decision_problems(
+    record: CaseRecord, rulebook: Rulebook, proposal: RecommendationProposal
+) -> list[str]:
+    if record.failed_step:
+        return [f"{record.failed_step} failed, so no recommendation can be made"]
+    try:
+        verdict = code_verdict(record, rulebook)
+    except RulebookError as error:
+        return [str(error)]
+    if proposal.decision in allowed_proposals(rulebook, verdict.decision):
+        return []
+    because = f" because of {', '.join(verdict.rule_ids)}" if verdict.rule_ids else ""
+    return [
+        f"decision {proposal.decision} is not allowed: the rules and score give "
+        f"{verdict.decision}{because}"
+    ]
+
+
+def _check_recommendation(
+    record: CaseRecord, rulebook: Rulebook, proposal: RecommendationProposal
+) -> list[str]:
+    fired = {rule.rule_id for rule in record.fired_rules}
+    fact_ids = {fact.fact_id for fact in record.current.values()}
+    reasons = _decision_problems(record, rulebook, proposal)
+    reasons += [f"cited rule {r} did not fire" for r in proposal.rule_ids if r not in fired]
+    reasons += [
+        f"cited fact {f} does not exist in the current record"
+        for f in proposal.fact_ids
+        if f not in fact_ids
+    ]
+    if not proposal.rationale.strip():
+        reasons.append("the rationale is empty")
+    return reasons
+
+
+def _stamp_nothing(
+    record: CaseRecord, rulebook: Rulebook, proposal: RecommendationProposal
+) -> tuple[list[Fact], dict[str, Any]]:
+    return [], {}
+
+
 # --- Submit ----------------------------------------------------------------------------
 
 Check = Callable[[CaseRecord, Rulebook, Any], list[str]]
@@ -258,11 +319,13 @@ _CHECKS: dict[str, Check] = {
     "intake": _check_intake,
     "enrichment": _check_enrichment,
     "risk_scoring": _check_risk_scoring,
+    "recommendation": _check_recommendation,
 }
 _STAMPS: dict[str, Stamp] = {
     "intake": _stamp_intake,
     "enrichment": _stamp_enrichment,
     "risk_scoring": _stamp_risk_scoring,
+    "recommendation": _stamp_nothing,
 }
 
 
