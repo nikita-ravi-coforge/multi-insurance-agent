@@ -110,3 +110,25 @@ def test_views_declare_the_fields_each_agent_reads() -> None:
     actual = {name: sorted(getattr(schemas, name).model_fields) for name in declared}
 
     assert actual == declared
+
+
+def test_proposal_fields_are_frozen_for_the_agent_worktrees() -> None:
+    """Changing any of these is a shared-schema change: ask first, then update this test."""
+    frozen = {
+        "ProposedFact": ["field", "status", "value"],
+        "IntakeProposal": ["facts", "injection_flagged"],
+        "LookupResult": ["arguments", "found", "tool", "values"],
+        "EnrichmentFindings": ["conflicting_fields"],
+        "EnrichmentProposal": ["conflicting_fields", "lookups"],
+        "ChosenFactor": ["fact_ids", "factor_id", "weight"],
+        "RiskScoringProposal": ["factors"],
+        "RecommendationProposal": ["decision", "fact_ids", "rationale", "rule_ids"],
+        "FactView": ["fact_id", "field", "source", "status", "value"],
+        "FieldSpec": ["kind", "name", "required"],
+        "FactorView": ["description", "factor_id", "max_weight", "min_weight", "per_occurrence"],
+        "FiredRuleView": ["description", "kind", "rule_id"],
+    }
+
+    actual = {name: sorted(getattr(schemas, name).model_fields) for name in frozen}
+
+    assert actual == frozen
