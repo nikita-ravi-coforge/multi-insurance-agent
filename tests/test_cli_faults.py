@@ -128,3 +128,110 @@ def test_run_prints_the_wait_before_every_attempt_including_the_failed_ones(
         ["1,000", "ms", "failed"],
         ["0", "ms", "ok"],
     ]
+
+
+# --- Everything fails: the case goes to a person ----------------------------------------
+
+
+def test_run_with_every_attempt_failing_exits_zero_with_a_referral_and_no_score(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, waits = _run(tmp_path, "--inject-fault", "risk_scoring:timeout")
+
+    captured = capsys.readouterr()
+    last = captured.out.splitlines()[-1]
+    assert (code, waits, captured.err) == (0, [0.5, 1.0], "")
+    assert last.startswith(
+        "DECISION refer | no score | rules fired: R5 | status: needs_human_review | "
+    )
+
+
+def test_run_with_every_attempt_failing_ends_with_the_attempts_counted_per_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, "--inject-fault", "risk_scoring:timeout")
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    calls = _calls(tmp_path, "risk_scoring")
+    primary, fallback = calls[0]["model"], calls[-1]["model"]
+    assert [call["role"] for call in calls] == ["primary", "primary", "primary", "fallback"]
+    assert last.endswith(
+        f"| risk_scoring failed after 4 attempts (3 on {primary}, 1 on fallback {fallback})"
+    )
+
+
+def test_run_with_every_attempt_failing_lists_the_failed_step_and_skips_the_next(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, "--inject-fault", "risk_scoring:timeout")
+
+    out = capsys.readouterr().out
+    steps = [line.split()[:2] for line in out.splitlines() if line.startswith("  ")]
+    assert ["risk_scoring", "failed"] in steps
+    assert not any(step[0] == "recommendation" for step in steps)
+
+
+def test_trace_of_a_failed_step_says_why_and_shows_no_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, "--inject-fault", "risk_scoring:timeout")
+    capsys.readouterr()
+
+    main(["trace", str(tmp_path / f"{CASE}.jsonl")])
+
+    trace = capsys.readouterr().out
+    assert "step failed: LLMTimeout: injected timeout; failed after 4 attempts (3 on " in trace
+    assert "DECISION   refer" in trace
+    assert "STATUS     needs_human_review" in trace
+    assert "no score" in trace
+
+
+# --- A request the provider rejects: a configuration error ------------------------------
+
+
+def test_run_with_a_rejected_request_makes_one_attempt_and_never_waits_or_falls_back(
+    tmp_path: Path,
+) -> None:
+    _, waits = _run(tmp_path, "--inject-fault", "risk_scoring:rejected")
+
+    calls = _calls(tmp_path, "risk_scoring")
+    assert waits == []
+    assert [(call["role"], call["attempt"]) for call in calls] == [("primary", 1)]
+    assert calls[0]["error"] == "LLMRequestRejected: injected rejected"
+
+
+def test_run_with_a_rejected_request_refers_the_case_and_exits_three(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _ = _run(tmp_path, "--inject-fault", "risk_scoring:rejected")
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    failed = next(e.data for e in _events(tmp_path) if e.type == "step_failed")
+    assert code == 3
+    assert failed["kind"] == "configuration"
+    assert last.startswith(
+        "DECISION refer | no score | rules fired: R5 | status: needs_human_review"
+    )
+    assert last.endswith(
+        "| risk_scoring failed after 1 attempt (1 on " + failed["model_calls"][0]["model"] + ")"
+    )
+
+
+def test_run_with_a_rejected_request_says_on_stderr_that_the_configuration_is_wrong(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, "--inject-fault", "risk_scoring:rejected")
+
+    err = capsys.readouterr().err
+    assert err.startswith("configuration error: the provider rejected the risk_scoring request")
+    assert "LLMRequestRejected: injected rejected" in err
+    assert "It was not retried" in err
+    assert ".env" in err
+
+
+def test_run_with_an_ordinary_failure_does_not_report_a_configuration_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _ = _run(tmp_path, "--inject-fault", "risk_scoring:server_error")
+
+    assert (code, capsys.readouterr().err) == (0, "")
