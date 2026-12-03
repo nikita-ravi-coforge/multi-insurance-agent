@@ -48,7 +48,7 @@ def _summary(outcome: CaseOutcome, ledger_path: Path) -> str:
     for entry in trace_entries(outcome.events):
         tokens = f"{entry.tokens_used['total']:,} tokens"
         lines.append(f"  {entry.step:<15}{entry.status:<11}{tokens:>14}{entry.duration_ms:>9,} ms")
-    rules = ", ".join(record.decision_rule_ids) or "none"
+    rules = ", ".join(rule.rule_id for rule in record.fired_rules) or "none"
     decision = f"DECISION {record.decision} | {score_text(record)} | rules fired: {rules}"
     return "\n".join([*lines, f"LEDGER {ledger_path}", f"{decision} | status: {record.status}"])
 
