@@ -13,6 +13,7 @@ from casefile.lookups import (
     Lookups,
     UnknownLookupTool,
 )
+from casefile.lookups.transform import window_start
 from casefile.schemas import LookupResult
 from tests.builders import REPO_ROOT
 
@@ -252,3 +253,14 @@ def test_repository_data_every_record_loads_with_values_of_the_declared_kinds(to
         for field, value in result.values.items()
         if not matches_kind(value, kinds[field])
     ] == []
+
+
+@pytest.mark.parametrize(
+    ("as_of", "start"),
+    [(date(2026, 12, 3), date(2021, 12, 3)), (date(2028, 2, 29), date(2023, 2, 28))],
+    ids=["same_day_five_years_back", "leap_day_falls_back_to_february_28"],
+)
+def test_window_start_is_the_same_calendar_day_the_lookback_earlier(
+    as_of: date, start: date
+) -> None:
+    assert window_start(as_of, 5) == start
