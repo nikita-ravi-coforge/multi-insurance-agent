@@ -3,21 +3,21 @@
 import json
 from collections.abc import Callable
 from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from casefile.facts import FactValue
-from casefile.lookups.transform import hazard_values, property_values, record_key
+from casefile.lookups.transform import claims_values, hazard_values, property_values, record_key
 from casefile.schemas import LookupResult
 
 
 class Lookups:
     def __init__(self, data_dir: Path, *, as_of: date, lookback_years: int) -> None:
         self._data_dir = data_dir
-        self._as_of = as_of
-        self._lookback_years = lookback_years
         self._values: dict[str, Callable[[dict[str, Any]], dict[str, FactValue]]] = {
             "property_record": property_values,
+            "claims_history": partial(claims_values, as_of=as_of, lookback_years=lookback_years),
             "location_hazard": hazard_values,
         }
 
