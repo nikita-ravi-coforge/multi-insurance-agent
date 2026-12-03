@@ -8,7 +8,7 @@ from casefile.agents.enrichment import enrichment_agent
 from casefile.gatekeeper import submit
 from casefile.ledger import Ledger, project
 from casefile.llm.fake import FakeLLM
-from casefile.llm.port import Message, ToolCall, ToolSpec
+from casefile.llm.port import LLMRequest, Message, ToolCall, ToolSpec
 from casefile.llm.routing import tier_for
 from casefile.lookups import Lookups
 from casefile.prompts import load_prompt, user_message
@@ -173,3 +173,30 @@ def test_enrichment_agent_tool_results_go_back_to_the_model_after_the_turn_that_
     assert [(r.tools, r.output_model) for r in llm.requests[:3]] == [
         (lookups.tool_specs(), None)
     ] * 3
+
+
+def _summary(request: LLMRequest) -> dict[str, Any]:
+    """The JSON that follows the LOOKUP RESULTS heading the prompt tells the model about."""
+    after_heading = request.messages[0].content.split("LOOKUP RESULTS", 1)[1]
+    return json.loads(after_heading.split("\n", 1)[1])
+
+
+def test_enrichment_agent_closing_request_is_a_fresh_conversation_holding_the_lookup_results(
+    view: EnrichmentView, lookups: RecordingLookups
+) -> None:
+    findings = {"conflicting_fields": ["year_built"]}
+    llm = FakeLLM({"enrichment": [[PROPERTY_CALL, CLAIMS_CALL, HAZARD_CALL], "Done.", findings]})
+
+    proposal = enrichment_agent(view, llm=llm, lookups=lookups)
+
+    closing = llm.requests[-1]
+    assert (closing.tools, closing.output_model) == ([], EnrichmentFindings)
+    assert [(m.role, m.tool_calls, m.tool_call_id) for m in closing.messages] == [
+        ("user", [], None)
+    ]
+    assert closing.messages[0].content.startswith(user_message(view, []).content)
+    assert _summary(closing) == {
+        "lookups": [lookup.model_dump(mode="json") for lookup in THREE_LOOKUPS],
+        "not_executed": [],
+    }
+    assert proposal.conflicting_fields == ["year_built"]
