@@ -52,7 +52,8 @@ Write one test per row, using the fake clock so no test sleeps.
 ## Rules
 
 - Retry limits, timeout and the fallback chain come from the environment settings.
-- Retry and fallback code handles the four neutral error types only. It never imports
+- Retry and fallback code handles the five neutral error types only. `LLMRequestRejected`
+  is never retried and never sent to a fallback on the same provider. It never imports
   or names a provider.
 - Retry only on timeouts, rate limits, server errors and validation failures.
   A bug in our own code is not retried.
