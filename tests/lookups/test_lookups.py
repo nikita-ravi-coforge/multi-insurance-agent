@@ -121,3 +121,30 @@ def test_claims_history_counts_only_claims_inside_the_lookback_window(
         found=True,
         values={"prior_claims_count": prior, "fire_claims_count": fire},
     )
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("property_record", {"street": "5 JUNIPER Row", "zip": "99001"}),
+        ("property_record", {"street": "  5 Juniper Row\n", "zip": " 99001 "}),
+        ("claims_history", {"street": "\t5 juniper row ", "zip": "99001"}),
+        ("location_hazard", {"zip": " 99001\n"}),
+    ],
+    ids=["street_case", "surrounding_whitespace", "claims_street_whitespace", "zip_whitespace"],
+)
+def test_call_key_differing_only_by_case_or_surrounding_whitespace_is_found(
+    tmp_path: Path, tool: str, arguments: dict[str, str]
+) -> None:
+    lookups = _lookups(
+        tmp_path,
+        property_record={"5 juniper row|99001": PROPERTY},
+        claims_history={"5 juniper row|99001": {"claims": []}},
+        location_hazard={
+            "99001": {"flood_zone": "low", "fire_protection_class": 2, "crime_index": "low"}
+        },
+    )
+
+    result = lookups.call(tool, arguments)
+
+    assert (result.tool, result.arguments, result.found) == (tool, arguments, True)
