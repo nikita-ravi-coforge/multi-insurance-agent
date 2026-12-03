@@ -74,6 +74,11 @@ def _agent_calls(llm: LLMClient, lookups: LookupTools) -> dict[StepName, AgentCa
     }
 
 
+def case_id_of(raw_application: dict[str, JsonValue]) -> str:
+    """The id the application gives itself. It names the ledger; no model is shown it."""
+    return str(raw_application.get("application_id", "unidentified"))
+
+
 def run_case(  # noqa: PLR0913 - keyword-only options, each with a default
     raw_application: dict[str, JsonValue],
     *,
@@ -85,7 +90,7 @@ def run_case(  # noqa: PLR0913 - keyword-only options, each with a default
     timer: Timer = time.perf_counter,
 ) -> CaseOutcome:
     """Run one application through the steps. A failed step stops the steps after it."""
-    ledger = Ledger(str(raw_application.get("application_id", "unidentified")), ledger_path)
+    ledger = Ledger(case_id_of(raw_application), ledger_path)
     open_case(ledger, raw_application, as_of or date.today(), rulebook.rulebook_version)
     tracer = Tracer(llm, timer)
     for step, call_agent in _agent_calls(tracer, lookups).items():

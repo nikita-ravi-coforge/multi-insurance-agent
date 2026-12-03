@@ -2,12 +2,71 @@
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
+from dotenv import load_dotenv
+from pydantic import JsonValue
+
 from casefile.ledger import LedgerError, read_events
+from casefile.llm.port import LLMClient, LLMError
+from casefile.llm.registry import build_client
+from casefile.llm.settings import SettingsError, load_settings
+from casefile.lookups import Lookups
+from casefile.paths import CONFIG_DIR
+from casefile.pipeline import CaseOutcome, case_id_of, run_case
+from casefile.rulebook import RulebookError, load_rulebook
 from casefile.tracing import render_trace, trace_entries
+
+
+class CliError(Exception):
+    """The command cannot start: its input is missing or unusable."""
+
+
+def _read_application(path: Path) -> dict[str, JsonValue]:
+    try:
+        application = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        raise CliError(f"cannot read application {path}: {error}") from error
+    if not isinstance(application, dict):
+        raise CliError(f"application {path} must be a JSON object")
+    return application
+
+
+def _real_client() -> LLMClient:
+    """The client the environment asks for. `.env` in the working directory is read first."""
+    load_dotenv(Path(".env"))
+    return build_client(load_settings(os.environ, CONFIG_DIR / "models.yaml"))
+
+
+def _summary(outcome: CaseOutcome, ledger_path: Path) -> str:
+    record = outcome.record
+    lines = [f"CASE {record.case_id}   as of {record.as_of.isoformat()}"]
+    for entry in trace_entries(outcome.events):
+        tokens = f"{entry.tokens_used['total']:,} tokens"
+        lines.append(f"  {entry.step:<15}{entry.status:<11}{tokens:>14}{entry.duration_ms:>9,} ms")
+    return "\n".join([*lines, f"LEDGER {ledger_path}"])
+
+
+def _run(args: argparse.Namespace) -> int:
+    application = _read_application(args.application)
+    rulebook = load_rulebook(CONFIG_DIR / "underwriting_rules.yaml")
+    as_of = args.as_of or date.today()
+    llm = args.llm or _real_client()
+    ledger_path = args.runs_dir / f"{case_id_of(application)}.jsonl"
+    outcome = run_case(
+        application,
+        llm=llm,
+        lookups=Lookups(as_of=as_of, lookback_years=rulebook.claims_lookback_years),
+        rulebook=rulebook,
+        as_of=as_of,
+        ledger_path=ledger_path,
+    )
+    print(_summary(outcome, ledger_path))
+    return 0
 
 
 def _trace(args: argparse.Namespace) -> int:
@@ -22,6 +81,11 @@ def _trace(args: argparse.Namespace) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="casefile")
     commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="run one application through the pipeline")
+    run.add_argument("application", type=Path, help="an application file (JSON)")
+    run.add_argument("--as-of", type=date.fromisoformat, help="evaluation date, YYYY-MM-DD")
+    run.add_argument("--runs-dir", type=Path, default=Path("runs"), help="where the ledger goes")
+    run.set_defaults(run=_run)
     trace = commands.add_parser("trace", help="print the trace of one case from its ledger")
     trace.add_argument("ledger", type=Path, help="a ledger file, for example runs/<case>.jsonl")
     trace.add_argument("--json", action="store_true", help="print the entries as JSON")
@@ -29,10 +93,15 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, *, llm: LLMClient | None = None) -> int:
+    """Run a command. `llm` replaces the client built from the environment (for tests)."""
     args = _parser().parse_args(argv)
+    args.llm = llm
     try:
         return args.run(args)
-    except LedgerError as error:
+    except (CliError, LedgerError, SettingsError, RulebookError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+    except LLMError as error:
+        print(f"error: the model call failed: {type(error).__name__}: {error}", file=sys.stderr)
+        return 1
