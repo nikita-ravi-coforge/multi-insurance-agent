@@ -3,13 +3,14 @@
 Every rule value is read from the rulebook file. Nothing here repeats one.
 """
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from casefile.schemas import Decision
+from casefile.schemas import ChosenFactor, Decision
 
 
 class RulebookError(Exception):
@@ -99,3 +100,61 @@ def load_rulebook(path: Path) -> Rulebook:
         raise RulebookError(f"cannot read rulebook {path}: {error}") from error
     except (yaml.YAMLError, ValidationError) as error:
         raise RulebookError(f"invalid rulebook {path}: {error}") from error
+
+
+# --- Bands and score -----------------------------------------------------------------
+
+_SCORE_DECIMALS = 6  # removes float noise so a sum cannot drift across a band edge
+
+
+def band_for(rulebook: Rulebook, score: float) -> Decision:
+    """The band a score falls in. Lower bound inclusive, upper bound exclusive."""
+    for decision, band in rulebook.score_bands.items():
+        if band.min <= score < band.max:
+            return decision
+    raise RulebookError(f"no score band contains {score}")
+
+
+def _factor(rulebook: Rulebook, factor_id: str) -> Factor:
+    for factor in rulebook.scoring.factors:
+        if factor.id == factor_id:
+            return factor
+    raise RulebookError(f"factor {factor_id} is not in the rulebook")
+
+
+def _contribution(factor: Factor, weight: float, occurrences: int) -> float:
+    if not factor.per_occurrence:
+        return weight
+    total = weight * occurrences
+    return total if factor.total_cap is None else min(total, factor.total_cap)
+
+
+def score_sum(
+    rulebook: Rulebook, factors: list[ChosenFactor], occurrences: Mapping[str, int]
+) -> float:
+    """Base score plus each chosen factor, capped per factor and clamped overall."""
+    total = rulebook.scoring.base_score
+    for chosen in factors:
+        factor = _factor(rulebook, chosen.factor_id)
+        total += _contribution(factor, chosen.weight, occurrences.get(factor.id, 1))
+    clamp = rulebook.scoring.clamp
+    return round(min(max(total, clamp.min), clamp.max), _SCORE_DECIMALS)
+
+
+# --- Conflicts -------------------------------------------------------------------------
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def is_material_conflict(rulebook: Rulebook, field: str, stated: object, looked_up: object) -> bool:
+    """True when a stated value and a lookup disagree beyond the field's tolerance."""
+    material = rulebook.material_fields.get(field)
+    if material is None:
+        return False
+    if _is_number(stated) and _is_number(looked_up):
+        return abs(stated - looked_up) > material.tolerance
+    if isinstance(stated, str) and isinstance(looked_up, str):
+        return stated.strip().lower() != looked_up.strip().lower()
+    return stated != looked_up
