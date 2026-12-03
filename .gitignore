@@ -10,6 +10,7 @@ runs/
 .claude/worktrees/
 .claude/settings.local.json
 docs/KICKOFF_PROMPT.md
+docs/HANDOFF.md
 
 # Python
 __pycache__/

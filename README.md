@@ -81,3 +81,5 @@ rejection reasons. A second rejection fails the step and fires R5.
   This never happens with `FakeLLM` or in CI.
 - A request the provider rejects outright (status 400, 401, 403 or 404, for example a bad
   key or an unknown model id) is a configuration error. It is not retried; the case is referred under R5.
+- Rationale wording is not scanned. The protection against personal characteristics is
+  structural: no schema, view or fact has such a field, so no agent after intake ever sees one.
