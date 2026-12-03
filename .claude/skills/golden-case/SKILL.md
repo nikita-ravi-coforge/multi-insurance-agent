@@ -26,6 +26,11 @@ expectation. Design the case backward from the one behavior it proves.
    Never write expected wording.
 7. **Add scripted model replies** for the fake client under `tests/fixtures/llm/<id>/`.
 8. **Run** `pytest tests/cases -k <id>` and the leak scan.
+9. **When a live run fails or surprises us, keep it.** Copy the model replies for each
+   step from that run's ledger (`runs/<id>.jsonl`) into
+   `tests/fixtures/llm/regressions/<short-name>/<step>.json`, add a test that replays
+   them through `FakeLLM` and asserts the outcome we want, and commit it red before
+   the fix. Name the fixture after the behavior, never after the case id's outcome.
 
 ## Rules
 

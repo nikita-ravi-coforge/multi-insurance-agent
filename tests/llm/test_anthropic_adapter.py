@@ -78,6 +78,26 @@ def test_anthropic_validate_checks_each_configured_model_once() -> None:
     assert sorted(sdk.capability_lookups) == ["big-1", "small-1"]
 
 
+def test_anthropic_capabilities_are_cached_per_model_across_adapters() -> None:
+    first, second = StubSDK(thinking_types=("disabled",)), StubSDK(thinking_types=("disabled",))
+
+    H.adapter(first).validate()
+    H.adapter(second).validate()
+
+    assert (sorted(first.capability_lookups), second.capability_lookups) == (
+        ["big-1", "small-1"],
+        [],
+    )
+
+
+def test_anthropic_capability_lookup_uses_a_short_timeout() -> None:
+    sdk = StubSDK(thinking_types=("disabled",))
+
+    H.adapter(sdk).validate()
+
+    assert sdk.capability_timeouts == [5.0, 5.0]
+
+
 def test_anthropic_validate_capability_lookup_failure_is_a_settings_error() -> None:
     sdk = StubSDK()
     sdk.models.retrieve = lambda model: (_ for _ in ()).throw(H.error("connection"))

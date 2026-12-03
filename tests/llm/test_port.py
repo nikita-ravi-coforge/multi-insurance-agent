@@ -7,6 +7,7 @@ from casefile.llm.port import (
     LLMError,
     LLMRateLimited,
     LLMReply,
+    LLMRequestRejected,
     LLMRequest,
     LLMServerError,
     LLMTimeout,
@@ -48,7 +49,9 @@ def test_parse_structured_bad_reply_raises_bad_reply_naming_the_problem(
 
 
 @pytest.mark.parametrize(
-    "error", [LLMTimeout, LLMRateLimited, LLMServerError, LLMBadReply], ids=lambda e: e.__name__
+    "error",
+    [LLMTimeout, LLMRateLimited, LLMServerError, LLMBadReply, LLMRequestRejected],
+    ids=lambda e: e.__name__,
 )
 def test_neutral_errors_share_one_base_class(error: type[Exception]) -> None:
     assert issubclass(error, LLMError)
