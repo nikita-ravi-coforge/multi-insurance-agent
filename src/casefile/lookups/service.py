@@ -9,7 +9,7 @@ from typing import Any
 
 from casefile.facts import FactValue
 from casefile.llm.port import ToolSpec
-from casefile.lookups.catalog import TOOLS, tool_spec
+from casefile.lookups.catalog import TOOLS, check_call, tool_spec
 from casefile.lookups.transform import claims_values, hazard_values, property_values, record_key
 from casefile.schemas import LookupResult
 
@@ -27,6 +27,7 @@ class Lookups:
         return [tool_spec(name) for name in TOOLS]
 
     def call(self, tool: str, arguments: dict[str, Any]) -> LookupResult:
+        check_call(tool, arguments)
         record = self._records(tool).get(record_key(arguments))
         if record is None:
             return LookupResult(tool=tool, arguments=arguments, found=False, values={})
