@@ -218,6 +218,8 @@ def test_render_trace_of_a_retried_step_lists_each_attempt_with_its_error_and_wa
     )
     assert lines[start + 4 : start + 7] == [
         "  ATTEMPTS  every model call of this step, in order",
-        "    1  primary   model-strong       attempt 1  failed  LLMTimeout: injected timeout",
-        "    2  primary   scripted-strong    attempt 2  ok      3,600 in + 110 out, waited 500 ms",
+        "    1  primary   model-strong       attempt 1  waited     0 ms  failed  "
+        "LLMTimeout: injected timeout",
+        "    2  primary   scripted-strong    attempt 2  waited   500 ms  ok      "
+        "3,600 in + 110 out",
     ]

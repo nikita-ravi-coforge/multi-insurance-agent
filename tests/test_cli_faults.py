@@ -74,9 +74,8 @@ def test_run_with_a_retry_prints_each_attempt_under_its_step(
         ["enrichment", "completed"],
         ["risk_scoring", "completed"],
     ]
-    assert "attempt 1  failed  LLMTimeout: injected timeout" in lines[step + 1]
-    assert "attempt 2  ok" in lines[step + 2]
-    assert "waited 500 ms" in lines[step + 2]
+    assert "attempt 1  waited     0 ms  failed  LLMTimeout: injected timeout" in lines[step + 1]
+    assert "attempt 2  waited   500 ms  ok" in lines[step + 2]
 
 
 def test_run_with_a_fault_it_cannot_read_exits_two_before_anything_runs(
@@ -115,3 +114,17 @@ def test_run_on_the_fallback_prints_which_model_answered_and_keeps_the_decision(
     assert answered.split()[:2] == ["4", "fallback"]
     assert "ok" in answered.split()
     assert lines[-1].startswith("DECISION approve | score 0.03, approve band")
+
+
+def test_run_prints_the_wait_before_every_attempt_including_the_failed_ones(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, "--inject-fault", "risk_scoring:timeout:3")
+
+    lines = [line for line in capsys.readouterr().out.splitlines() if " attempt " in line]
+    assert [line.split("waited")[1].split()[:3] for line in lines] == [
+        ["0", "ms", "failed"],
+        ["500", "ms", "failed"],
+        ["1,000", "ms", "failed"],
+        ["0", "ms", "ok"],
+    ]
