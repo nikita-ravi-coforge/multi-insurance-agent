@@ -50,8 +50,11 @@ python -m casefile trace runs/APP-1001.jsonl --json
   from the ledger. `--json` prints the same entries in the course trace format.
 - A case closes as `decided` (approve or deny) or `needs_human_review` (refer).
 - Exit codes: 0 when the run ended with a decision, including a referral after a failed
-  step; 2 for unusable input or settings; 3 when the provider rejected a request outright
-  (a configuration error; the case is still referred and the ledger is written).
+  step; 2 for unusable input or settings; 3 when a provider rejected a request outright
+  (a configuration error such as a bad key or an unknown model id). Exit 3 is used even
+  when the other vendor answered and the case completed, so a wrong key cannot hide
+  behind a working fallback. The ledger is written either way, and stderr names the
+  variables to check.
 
 ### Failure drills
 
@@ -71,7 +74,8 @@ python -m casefile run data/applications/APP-1004.json --as-of 2026-12-03 --runs
 - When every attempt fails the step is recorded as failed, rule R5 fires, the decision is
   `refer`, the status is `needs_human_review` and no score exists. Later steps do not run.
   The last line names the step and counts the attempts per model.
-- `rejected` stands for a bad key or an unknown model id. It is tried once, never retried.
+- `rejected` stands for a bad key or an unknown model id. It is never retried on the same
+  provider. `rejected:1` rejects the primary only, so the fallback vendor answers.
 - Lookup data that cannot be read (missing file, invalid JSON) fails the enrichment step
   the same way. It is not retried, and nothing is guessed in its place.
 
@@ -151,7 +155,10 @@ OPENAI_API_KEY=...
   with `CASEFILE_FALLBACK_MODEL_FAST` and `CASEFILE_FALLBACK_MODEL_STRONG`.
 - A request the primary rejects outright (bad key, unknown model id) is not retried on the
   primary, but the other vendor still gets its one attempt, because it has its own key
-  and model ids. On a same-provider fallback it would not be sent on.
+  and model ids. The case completes, and the rejection is never quiet: it is on the
+  attempt line, under ERRORS in the trace, on stderr with the variables to check, and the
+  command exits 3. If both vendors reject, the case is referred under R5. On a
+  same-provider fallback a rejected request is not sent on.
 - To keep the fallback on the primary's provider instead, set `CASEFILE_FALLBACK_PROVIDER`
   to that provider and name both fallback models.
 - Tests and CI use a scripted model and need no key and no base URL.

@@ -25,6 +25,14 @@ def adapter_class(provider: str) -> type:
     return getattr(import_module(module_name), class_name)
 
 
+def key_variable(provider: str | None) -> str | None:
+    """The environment variable a provider's SDK reads its API key from, if we know it."""
+    if provider not in ADAPTERS:
+        return None
+    module = import_module(ADAPTERS[provider].split(":")[0])
+    return getattr(module, "KEY_VARIABLE", None)
+
+
 def _build(provider: str, models: dict[str, str], settings: Settings) -> LLMClient:
     adapter = adapter_class(provider)(models, settings)
     adapter.validate()

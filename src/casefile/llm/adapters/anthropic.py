@@ -22,6 +22,7 @@ from casefile.llm.port import (
 from casefile.llm.settings import Settings, SettingsError
 
 PROVIDER = "anthropic"
+KEY_VARIABLE = "ANTHROPIC_API_KEY"  # read by the SDK itself; our code never handles the key
 _REJECTED = (400, 401, 403, 404)  # the request itself is wrong; never retried
 _CAPABILITY_TIMEOUT_S = 5.0
 

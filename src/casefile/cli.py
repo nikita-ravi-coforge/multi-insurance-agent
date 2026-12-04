@@ -15,7 +15,7 @@ from pydantic import JsonValue
 from casefile.ledger import LedgerError, read_events
 from casefile.llm.fake import Fault, FaultInjector, FaultSpecError, parse_fault
 from casefile.llm.port import LLMClient
-from casefile.llm.registry import build_client, compose
+from casefile.llm.registry import build_client, compose, key_variable
 from casefile.llm.settings import SettingsError, load_settings
 from casefile.lookups import Lookups
 from casefile.paths import CONFIG_DIR
@@ -83,21 +83,60 @@ def _summary(outcome: CaseOutcome, ledger_path: Path) -> str:
     return "\n".join([*lines, f"LEDGER {ledger_path}", " | ".join(parts)])
 
 
-_CONFIGURATION_ERROR = (
-    "configuration error: the provider rejected the {step} request ({error}).\n"
-    "  It was not retried, because the same request would be rejected again.\n"
-    "  Check the API key, the model ids and the provider in .env.\n"
-    "  The case was referred for human review."
-)
+# The settings that decide what each route sends, next to the provider's own key.
+_ROUTE_VARIABLES = {
+    "primary": ("CASEFILE_MODEL_FAST", "CASEFILE_MODEL_STRONG"),
+    "fallback": (
+        "CASEFILE_FALLBACK_MODEL_FAST",
+        "CASEFILE_FALLBACK_MODEL_STRONG",
+        "CASEFILE_FALLBACK_BASE_URL",
+    ),
+}
+_REJECTED = "LLMRequestRejected"
+_REFERRED = "The case was referred for human review."
+
+
+def _rejections(outcome: CaseOutcome) -> dict[str, dict[str, JsonValue]]:
+    """The first rejected model call on each route (primary, fallback), with its step."""
+    calls = [
+        call | {"step": entry.step}
+        for entry in trace_entries(outcome.events)
+        for call in entry.model_calls
+        if str(call.get("error", "")).startswith(_REJECTED)
+    ]
+    found: dict[str, dict[str, JsonValue]] = {}
+    for call in calls:
+        found.setdefault(str(call.get("role", "primary")), call)
+    return found
+
+
+def _configuration_error(role: str, call: dict[str, JsonValue], *, completed: bool) -> str:
+    provider = call.get("provider")
+    names = [key_variable(provider), *_ROUTE_VARIABLES.get(role, ())]
+    check = ", ".join(name for name in names if name)
+    other = "fallback" if role == "primary" else "primary"
+    ending = f"The {other} answered, so the case was completed." if completed else _REFERRED
+    return (
+        f"configuration error: the {role} provider ({provider or 'unnamed'}) rejected the "
+        f"{call['step']} request\n"
+        f"  {call['error']}\n"
+        "  It was not retried on that provider: the same request would be rejected again.\n"
+        f"  Check in .env: {check}\n"
+        f"  {ending}"
+    )
 
 
 def _exit_code(outcome: CaseOutcome) -> int:
-    """0 when the run ended as designed. 3 when the provider rejected a request outright."""
-    failed = _failed_step(outcome)
-    if failed is None or failed.get("kind") != "configuration":
-        return 0
-    print(_CONFIGURATION_ERROR.format(**failed), file=sys.stderr)
-    return 3
+    """0 when the run ended as designed. 3 when a provider rejected a request outright.
+
+    That holds even when the other provider answered and the case completed: a wrong key
+    or model id must not go unnoticed behind a working fallback.
+    """
+    rejections = _rejections(outcome)
+    completed = _failed_step(outcome) is None
+    for role, call in rejections.items():
+        print(_configuration_error(role, call, completed=completed), file=sys.stderr)
+    return 3 if rejections else 0
 
 
 def _run(args: argparse.Namespace) -> int:
