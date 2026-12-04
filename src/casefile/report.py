@@ -13,7 +13,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, JsonValue, PositiveFloat, PositiveInt, ValidationError
 
 from casefile.ledger import Event, project
-from casefile.tracing import TraceEntry, trace_entries
+from casefile.tracing import TraceEntry, reasoning_tokens, trace_entries
 
 _MTOK = 1_000_000
 SCALE_CASES = (1_000, 10_000)
@@ -73,6 +73,12 @@ def _sum_or_none(costs: Iterable[float | None]) -> float | None:
     return None if any(cost is None for cost in known) else sum(known)
 
 
+def _sum_reported(counts: Iterable[int | None]) -> int | None:
+    """The total of the counts that were reported, or None when none was."""
+    reported = [count for count in counts if count is not None]
+    return sum(reported) if reported else None
+
+
 def _share(part: int, whole: int) -> float:
     return part / whole if whole else 0.0
 
@@ -93,6 +99,7 @@ class StepCost(_Strict):
     model_calls: int  # every call made, failed ones included
     retries: int  # model retries and fallbacks, plus gatekeeper reruns
     attempts: int  # times the step's proposal was submitted
+    reasoning_tokens: int | None = None  # inside output_tokens; None when not reported
 
 
 class CaseCost(_Strict):
@@ -108,6 +115,7 @@ class CaseCost(_Strict):
     retries: int
     slowest_step: str | None
     slowest_share: float
+    reasoning_tokens: int | None = None
 
 
 def _step_cost(entry: TraceEntry, pricing: Pricing, case_ms: int) -> StepCost:
@@ -127,6 +135,7 @@ def _step_cost(entry: TraceEntry, pricing: Pricing, case_ms: int) -> StepCost:
         model_calls=len(calls),
         retries=entry.retries,
         attempts=gatekeeper_reruns + 1,
+        reasoning_tokens=reasoning_tokens(calls),
     )
 
 
@@ -151,6 +160,7 @@ def case_report(events: Iterable[Event], pricing: Pricing) -> CaseCost:
         retries=sum(step.retries for step in steps),
         slowest_step=slowest.step if slowest else None,
         slowest_share=slowest.duration_share if slowest else 0.0,
+        reasoning_tokens=_sum_reported(step.reasoning_tokens for step in steps),
     )
 
 
@@ -255,8 +265,13 @@ def _step_rows(step: StepCost) -> list[str]:
     model = step.models[0] if step.models else "none"
     counts = f"{step.model_calls:>6}{step.retries:>8}{step.attempts:>9}"
     row = f"  {step.step:<15}{model:<20}{counts}{_numbers(step, step.duration_share)}"
-    others = ", ".join(step.models[1:])
-    return [row, f"{'':<17}also called: {others}"] if others else [row]
+    rows = [row]
+    if step.models[1:]:
+        rows.append(f"{'':<17}also called: {', '.join(step.models[1:])}")
+    if step.reasoning_tokens is not None:
+        counted = f"{step.reasoning_tokens:,} of the {step.output_tokens:,} output tokens"
+        rows.append(f"{'':<17}reasoning: {counted}")
+    return rows
 
 
 def _case_lines(case: CaseCost) -> list[str]:

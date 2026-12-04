@@ -68,6 +68,12 @@ def _call_arguments(request: LLMRequest, model: str) -> dict[str, Any]:
     return arguments
 
 
+def _reasoning_tokens(usage: Any) -> int | None:  # noqa: ANN401 - the SDK's usage object
+    """The server's own count of reasoning tokens, or None when it reports none."""
+    details = getattr(usage, "completion_tokens_details", None)
+    return getattr(details, "reasoning_tokens", None)
+
+
 def _neutral_error(error: openai.APIError) -> LLMError:
     if isinstance(error, openai.APITimeoutError):
         return LLMTimeout(str(error))
@@ -112,6 +118,7 @@ def _reply(request: LLMRequest, response: Any) -> LLMReply:  # noqa: ANN401
         output_tokens=response.usage.completion_tokens,
         model=response.model,
         message=assistant_message(text, calls, provider=PROVIDER, content=None),
+        reasoning_tokens=_reasoning_tokens(response.usage),
     )
 
 

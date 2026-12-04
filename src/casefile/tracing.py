@@ -23,6 +23,14 @@ def _ms(seconds: float) -> int:
     return round(seconds * 1000)
 
 
+def _usage(reply: LLMReply) -> dict[str, JsonValue]:
+    """Tokens of one reply. Reasoning tokens are listed only when the adapter reported them."""
+    usage = {"input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens}
+    if reply.reasoning_tokens is not None:
+        usage["reasoning_tokens"] = reply.reasoning_tokens
+    return usage
+
+
 def _attempt_calls(
     attempts: tuple[Attempt, ...], reply: LLMReply | None
 ) -> list[dict[str, JsonValue]]:
@@ -35,8 +43,7 @@ def _attempt_calls(
         if attempt.error is not None:
             calls.append(call | {"error": attempt.error})
         elif reply is not None:
-            usage = {"input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens}
-            calls.append(call | usage | {"model": reply.model})
+            calls.append(call | _usage(reply) | {"model": reply.model})
     return calls
 
 
@@ -80,8 +87,8 @@ class Tracer:
             bare = [failed | {"duration_ms": _ms(self._timer() - began)}]
             self._calls += _attempt_calls(error.attempts, None) or bare
             raise
-        usage = {"input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens}
-        bare = [{"model": reply.model} | usage | {"duration_ms": _ms(self._timer() - began)}]
+        took = {"duration_ms": _ms(self._timer() - began)}
+        bare = [{"model": reply.model} | _usage(reply) | took]
         self._calls += _attempt_calls(reply.attempts, reply) or bare
         return reply
 
@@ -251,6 +258,17 @@ def _output_lines(output: dict[str, JsonValue] | None) -> list[str]:
     return [head, *_section({"facts": stamped.pop("facts", [])} | stamped | proposal)]
 
 
+def reasoning_tokens(calls: list[dict[str, JsonValue]]) -> int | None:
+    """Reasoning tokens over these calls, or None when no call reported a count."""
+    reported = [call["reasoning_tokens"] for call in calls if "reasoning_tokens" in call]
+    return sum(reported) if reported else None
+
+
+def _reasoning_note(calls: list[dict[str, JsonValue]]) -> str:
+    count = reasoning_tokens(calls)
+    return "" if count is None else f" ({count:,} of the output is reasoning)"
+
+
 def _measure_lines(entry: TraceEntry) -> list[str]:
     models = sorted({str(call["model"]) for call in entry.model_calls if "model" in call})
     calls = len(entry.model_calls)
@@ -261,7 +279,8 @@ def _measure_lines(entry: TraceEntry) -> list[str]:
     return [
         f"  started   {entry.timestamp}",
         f"  took      {took}, {called}, {entry.retries} retries",
-        f"  tokens    {used['total']:,} total = {used['input']:,} in + {used['output']:,} out",
+        f"  tokens    {used['total']:,} total = {used['input']:,} in + {used['output']:,} out"
+        + _reasoning_note(entry.model_calls),
     ]
 
 
