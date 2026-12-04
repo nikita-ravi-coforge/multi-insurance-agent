@@ -125,3 +125,30 @@ def test_openai_compatible_given_an_sdk_client_does_not_ask_for_a_key(
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
     H.adapter(StubSDK()).validate()
+
+
+# --- Reasoning tokens -------------------------------------------------------------------
+
+
+def test_openai_compatible_reports_the_reasoning_tokens_the_server_counted() -> None:
+    details = {"reasoning_tokens": 400}
+    sdk = StubSDK(
+        H.response({"content": "hi"}, completion_tokens=450, completion_tokens_details=details)
+    )
+
+    reply = H.adapter(sdk).complete(_request())
+
+    # Still part of output for cost: the count is extra information, not an extra charge.
+    assert (reply.output_tokens, reply.reasoning_tokens) == (450, 400)
+
+
+def test_openai_compatible_reports_zero_reasoning_tokens_when_the_server_says_zero() -> None:
+    sdk = StubSDK(H.response({"content": "hi"}, completion_tokens_details={"reasoning_tokens": 0}))
+
+    assert H.adapter(sdk).complete(_request()).reasoning_tokens == 0
+
+
+def test_openai_compatible_server_that_reports_no_reasoning_count_gives_none() -> None:
+    sdk = StubSDK(H.text("hi"))
+
+    assert H.adapter(sdk).complete(_request()).reasoning_tokens is None
