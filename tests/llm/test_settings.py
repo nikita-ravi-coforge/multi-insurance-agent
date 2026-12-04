@@ -137,3 +137,53 @@ def test_load_settings_repository_defaults_load_with_thinking_off() -> None:
     assert settings.thinking == "off"
     assert settings.fallback_model_fast == settings.model_strong
     assert settings.fallback_model_strong == settings.model_fast
+
+
+# --- A fallback on another provider ------------------------------------------------------
+
+OTHER_VENDOR = {
+    "CASEFILE_FALLBACK_PROVIDER": "prov-c",
+    "CASEFILE_FALLBACK_MODEL_FAST": "spare-fast",
+    "CASEFILE_FALLBACK_MODEL_STRONG": "spare-strong",
+}
+
+
+def test_load_settings_reads_the_fallback_base_url_from_the_environment(tmp_path: Path) -> None:
+    env = OTHER_VENDOR | {"CASEFILE_FALLBACK_BASE_URL": "https://spare.invalid/v1/"}
+
+    settings = load_settings(env, _defaults(tmp_path))
+
+    assert (settings.fallback_base_url, settings.base_url) == ("https://spare.invalid/v1/", None)
+
+
+def test_load_settings_reads_the_fallback_base_url_from_the_defaults_file(tmp_path: Path) -> None:
+    fallback = {"provider": "prov-c", "fast": "f", "strong": "s", "base_url": "https://d.invalid/"}
+
+    settings = load_settings({}, _defaults(tmp_path, fallback=fallback))
+
+    assert settings.fallback_base_url == "https://d.invalid/"
+
+
+def test_load_settings_without_a_fallback_base_url_has_none(tmp_path: Path) -> None:
+    assert load_settings({}, _defaults(tmp_path)).fallback_base_url is None
+
+
+@pytest.mark.parametrize(
+    "missing", ["CASEFILE_FALLBACK_MODEL_FAST", "CASEFILE_FALLBACK_MODEL_STRONG"]
+)
+def test_load_settings_fallback_on_another_provider_without_its_own_model_fails_at_startup(
+    tmp_path: Path, missing: str
+) -> None:
+    env = {name: value for name, value in OTHER_VENDOR.items() if name != missing}
+
+    # Otherwise the primary provider's model id would be sent to the other provider.
+    with pytest.raises(SettingsError, match=f"prov-c.*{missing}"):
+        load_settings(env, _defaults(tmp_path))
+
+
+def test_load_settings_fallback_on_the_same_provider_still_defaults_to_the_other_tier(
+    tmp_path: Path,
+) -> None:
+    settings = load_settings({"CASEFILE_FALLBACK_PROVIDER": "prov-a"}, _defaults(tmp_path))
+
+    assert (settings.fallback_model_fast, settings.fallback_model_strong) == ("big-1", "small-1")

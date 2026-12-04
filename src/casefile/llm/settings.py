@@ -32,6 +32,9 @@ class Settings(BaseModel):
     max_retries: int
     thinking: Literal["off", "on"]
     base_url: str | None
+    # The fallback provider's own server. None means: the provider's default, or the
+    # primary's base URL when the fallback is on the same provider.
+    fallback_base_url: str | None = None
 
     def model_for(self, tier: Tier) -> str:
         return {"fast": self.model_fast, "strong": self.model_strong}[tier]
@@ -96,28 +99,50 @@ def _retries(env: Mapping[str, str], default: object) -> int:
     return retries
 
 
+def _fallback(
+    env: Mapping[str, str], defaults: dict[str, Any], primary: Settings
+) -> dict[str, Any]:
+    """Where a call goes after the primary runs out of retries.
+
+    On the same provider a blank model means the other tier's model, so the fallback is
+    always a different one. On another provider both models must be named: the primary's
+    model ids mean nothing there.
+    """
+    provider = _pick(env, "CASEFILE_FALLBACK_PROVIDER", defaults.get("provider"))
+    provider = provider or primary.provider
+    names = {"fast": "CASEFILE_FALLBACK_MODEL_FAST", "strong": "CASEFILE_FALLBACK_MODEL_STRONG"}
+    models = {tier: _pick(env, name, defaults.get(tier)) for tier, name in names.items()}
+    unset = [names[tier] for tier, model in models.items() if model is None]
+    if unset and provider != primary.provider:
+        raise SettingsError(
+            f"the fallback provider {provider!r} needs its own models: set {', '.join(unset)}"
+        )
+    return {
+        "fallback_provider": provider,
+        "fallback_model_fast": models["fast"] or primary.model_strong,
+        "fallback_model_strong": models["strong"] or primary.model_fast,
+        "fallback_base_url": _pick(env, "CASEFILE_FALLBACK_BASE_URL", defaults.get("base_url")),
+    }
+
+
 def load_settings(env: Mapping[str, str], defaults_path: Path = DEFAULT_MODELS_PATH) -> Settings:
     defaults = _read_defaults(defaults_path)
     tiers = defaults.get("tiers") or {}
-    fallback = defaults.get("fallback") or {}
     provider = _pick(env, "CASEFILE_LLM_PROVIDER", defaults.get("provider"))
     if provider is None:
         raise SettingsError("no provider: set CASEFILE_LLM_PROVIDER")
     fast = _model(env, "CASEFILE_MODEL_FAST", tiers.get("fast"), "fast")
     strong = _model(env, "CASEFILE_MODEL_STRONG", tiers.get("strong"), "strong")
-    return Settings(
+    primary = Settings(
         provider=provider,
         model_fast=fast,
         model_strong=strong,
-        # A fallback is the other tier's model unless set, so it is always a different one.
-        fallback_provider=_pick(env, "CASEFILE_FALLBACK_PROVIDER", fallback.get("provider"))
-        or provider,
-        fallback_model_fast=_pick(env, "CASEFILE_FALLBACK_MODEL_FAST", fallback.get("fast"))
-        or strong,
-        fallback_model_strong=_pick(env, "CASEFILE_FALLBACK_MODEL_STRONG", fallback.get("strong"))
-        or fast,
+        fallback_provider=provider,
+        fallback_model_fast=strong,
+        fallback_model_strong=fast,
         timeout_s=_timeout(env, defaults.get("timeout_s")),
         max_retries=_retries(env, defaults.get("max_retries")),
         thinking=_thinking(env, defaults.get("thinking")),
         base_url=_pick(env, "CASEFILE_LLM_BASE_URL", defaults.get("base_url")),
     )
+    return primary.model_copy(update=_fallback(env, defaults.get("fallback") or {}, primary))

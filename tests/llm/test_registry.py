@@ -179,3 +179,37 @@ def test_compose_sends_a_rejected_request_to_the_fallback_only_on_another_provid
         return len(fallback.requests)
 
     assert (asked(stub_provider), asked(other)) == (0, 1)
+
+
+# --- The fallback's own server -----------------------------------------------------------
+
+
+def test_build_fallback_adapter_other_provider_is_given_the_fallback_base_url(
+    stub_provider: Settings,
+) -> None:
+    mixed = stub_provider.model_copy(
+        update={
+            "provider": "nowhere",
+            "fallback_provider": "stub",
+            "base_url": "http://primary.invalid",
+            "fallback_base_url": "https://spare.invalid/v1/",
+        }
+    )
+
+    assert registry.build_fallback_adapter(mixed).settings.base_url == "https://spare.invalid/v1/"
+
+
+def test_build_fallback_adapter_same_provider_prefers_the_fallback_base_url_when_set(
+    stub_provider: Settings,
+) -> None:
+    same = stub_provider.model_copy(
+        update={"base_url": "http://primary.invalid", "fallback_base_url": "http://spare.invalid"}
+    )
+
+    assert registry.build_fallback_adapter(same).settings.base_url == "http://spare.invalid"
+
+
+def test_build_adapter_primary_never_uses_the_fallback_base_url(stub_provider: Settings) -> None:
+    both = stub_provider.model_copy(update={"fallback_base_url": "http://spare.invalid"})
+
+    assert registry.build_adapter(both).settings.base_url is None
