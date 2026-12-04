@@ -30,6 +30,7 @@ def _attempt_calls(
     calls: list[dict[str, JsonValue]] = []
     for number, attempt in enumerate(attempts, 1):
         call = {"model": attempt.model, "role": attempt.role, "attempt": number}
+        call |= {"provider": attempt.provider} if attempt.provider else {}
         call |= {"waited_ms": attempt.waited_ms, "duration_ms": attempt.duration_ms}
         if attempt.error is not None:
             calls.append(call | {"error": attempt.error})
@@ -264,15 +265,21 @@ def _measure_lines(entry: TraceEntry) -> list[str]:
     ]
 
 
-def _attempt_line(number: int, call: dict[str, JsonValue]) -> str:
-    who = (
-        f"{call.get('role', '-'):<9} {call.get('model', '-'):<18} attempt {call.get('attempt', 1)}"
-    )
-    start = f"    {number}  {who}  waited {call.get('waited_ms', 0):>5,} ms"
-    if "error" in call:
-        return _cut(f"{start}  failed  {call['error']}")
-    used = f"{call['input_tokens']:,} in + {call['output_tokens']:,} out"
-    return _cut(f"{start}  ok      {used}")
+def _attempt_line(number: int, call: dict[str, JsonValue], widths: tuple[int, int]) -> str:
+    """One model call: role, provider, model, attempt, wait, then the outcome.
+
+    When the error does not fit the width, only its type is shown; the ERRORS block of
+    the trace has it in full.
+    """
+    provider, model = (str(call.get(key) or "-") for key in ("provider", "model"))
+    who = f"{call.get('role', '-'):<8} {provider:<{widths[0]}} {model:<{widths[1]}}"
+    start = f"    {number}  {who} attempt {call.get('attempt', 1)}"
+    start += f"  waited {call.get('waited_ms', 0):>5,} ms"
+    if "error" not in call:
+        return _cut(f"{start}  ok      {call['input_tokens']:,} in + {call['output_tokens']:,} out")
+    error = str(call["error"])
+    fits = len(f"{start}  failed  {error}") <= WIDTH
+    return _cut(f"{start}  failed  {error if fits else error.split(':', maxsplit=1)[0]}")
 
 
 def attempt_lines(entry: TraceEntry) -> list[str]:
@@ -280,8 +287,12 @@ def attempt_lines(entry: TraceEntry) -> list[str]:
     calls = entry.model_calls
     if not any("error" in call or call.get("attempt", 1) > 1 for call in calls):
         return []
+    widths = (
+        max(len(str(call.get("provider") or "-")) for call in calls),
+        max(len(str(call.get("model") or "-")) for call in calls),
+    )
     head = "  ATTEMPTS  every model call of this step, in order"
-    return [head, *(_attempt_line(n, call) for n, call in enumerate(calls, 1))]
+    return [head, *(_attempt_line(n, call, widths) for n, call in enumerate(calls, 1))]
 
 
 def _error_lines(error: str) -> list[str]:

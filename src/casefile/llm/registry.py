@@ -71,8 +71,8 @@ def compose(
     models = {"fast": settings.model_fast, "strong": settings.model_strong}
     others = {"fast": settings.fallback_model_fast, "strong": settings.fallback_model_strong}
     return Resilient(
-        Route(wrap(primary), models),
-        Route(wrap(fallback), others) if fallback is not None else None,
+        Route(wrap(primary), models, settings.provider),
+        Route(wrap(fallback), others, settings.fallback_provider) if fallback is not None else None,
         max_retries=settings.max_retries,
         sleep=sleep,
         # A rejected request is a configuration error on its provider; another provider
