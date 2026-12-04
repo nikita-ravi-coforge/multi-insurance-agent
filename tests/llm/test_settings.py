@@ -135,8 +135,21 @@ def test_load_settings_repository_defaults_load_with_thinking_off() -> None:
     settings = load_settings({}, REPO_ROOT / "config" / "models.yaml")
 
     assert settings.thinking == "off"
-    assert settings.fallback_model_fast == settings.model_strong
-    assert settings.fallback_model_strong == settings.model_fast
+
+
+def test_load_settings_repository_defaults_put_the_fallback_on_another_provider() -> None:
+    settings = load_settings({}, REPO_ROOT / "config" / "models.yaml")
+
+    primary = {settings.model_fast, settings.model_strong}
+    assert settings.fallback_provider != settings.provider
+    assert primary.isdisjoint({settings.fallback_model_fast, settings.fallback_model_strong})
+
+
+def test_load_settings_repository_defaults_hold_no_server_address_for_the_fallback() -> None:
+    # The base URL names an account's own resource, so it lives in .env with the key.
+    settings = load_settings({}, REPO_ROOT / "config" / "models.yaml")
+
+    assert (settings.base_url, settings.fallback_base_url) == (None, None)
 
 
 # --- A fallback on another provider ------------------------------------------------------

@@ -26,7 +26,9 @@ GOLDEN = re.compile(r"golden|expectations\.yaml", re.IGNORECASE)
 def _provider_and_model_names() -> set[str]:
     models = yaml.safe_load((REPO_ROOT / "config" / "models.yaml").read_text())
     prices = yaml.safe_load((REPO_ROOT / "config" / "pricing.yaml").read_text())
-    return {"anthropic", "openai", "claude", "gpt-", *models["tiers"].values(), *prices["models"]}
+    fallback = [value for value in (models.get("fallback") or {}).values() if value]
+    listed = {*models["tiers"].values(), *fallback, *prices["models"]}
+    return {"anthropic", "openai", "claude", "gpt-", *listed}
 
 
 def _business_names() -> set[str]:
