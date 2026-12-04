@@ -206,5 +206,83 @@ measured before it is relied on.
   not checked.
 - **Durations are the steps only.** The total is the sum of the four step durations. It
   leaves out process start-up, reading the rulebook and writing the ledger file.
-- **One provider, one pair of models, list prices.** No other model or provider was
-  measured.
+- **The main table is one provider and one pair of models, at list prices.** The fallback
+  vendor was measured only in the drills in the next section.
+
+## Cross-vendor fallback
+
+Added 2026-12-04, after the measurements above. The fallback now runs on another vendor:
+the primary is Anthropic, the fallback is an OpenAI model deployed on Azure Foundry
+(`gpt-5.6-luna` for the fast tier, `gpt-5.6-terra` for the strong tier), so an outage at
+the primary vendor does not take the fallback down with it.
+
+Four drills on APP-1004, one run each. In each, one step's first three model calls were
+made to fail (`--inject-fault <step>:timeout:3`), so the fallback vendor had to answer.
+Ledgers: `docs/evidence/drills/xvendor-<step>/APP-1004.jsonl`.
+
+| Step forced to fail | Answered by | Decision | Score | Gatekeeper rejections | Fallback call | Step in all | Case in all |
+|---|---|---|---|---|---|---|---|
+| intake | gpt-5.6-luna | approve | 0.03 | 0 | 2,287 ms | 3,798 ms | 9,690 ms |
+| enrichment | gpt-5.6-luna | approve | 0.03 | 0 | 1,619 ms | 4,246 ms | 9,116 ms |
+| risk_scoring | gpt-5.6-terra | approve | 0.00 | 0 | 2,489 ms | 4,003 ms | 10,786 ms |
+| recommendation | gpt-5.6-terra | approve | 0.03 | 0 | 1,364 ms | 2,876 ms | 9,175 ms |
+
+The expected result for APP-1004 is approve with a score from 0.00 to 0.05; a run on the
+primary alone scores 0.03 (`docs/evidence/drills/phase5-intake-fix/APP-1004.jsonl`).
+
+What the drills show:
+
+- **The decision does not change.** All four cases were approved with no gatekeeper
+  rejection.
+- **The same factor, a different weight.** In the risk scoring drill the fallback model
+  proposed the same single factor the primary proposes, `F_PROTECTED_AND_CLAIM_FREE`,
+  citing the same three facts. It gave it a weight of -0.10 where the primary gave -0.07,
+  both inside the allowed range of -0.10 to -0.05. That is the whole difference between a
+  score of 0.00 and 0.03.
+- **A fallback case takes about 1 to 2.5 seconds longer** than the 8.7 s mean: 1.5 s of
+  backoff before the fallback is tried, plus the difference between the two models'
+  response times. All four stayed under 11 s, inside the 30-second budget. These injected
+  timeouts fail instantly; a real outage would add up to 30 s per failed attempt first
+  (see "Retries add wait time" above).
+- **Enrichment works across vendors.** In that drill the fallback vendor answered the
+  first call (asking for all three lookups) and the primary continued the same
+  conversation.
+- **The two vendors count tokens differently.** The same risk scoring request was 3,593
+  input tokens on the primary and 2,331 on the fallback. Token counts are not comparable
+  across vendors; only cost is.
+
+### Cost: not known yet
+
+The fallback models are not in `config/pricing.yaml`, so the report shows `n/a` for the
+cost of any step the fallback answered and for that case's total. No price was guessed.
+The steps answered by the primary in the same runs are priced as usual.
+
+### Reasoning tokens: not recorded, and probably billed once
+
+The ledger records input and output tokens per model call. It does not record reasoning
+tokens separately: where a vendor reports them, they are already inside the output
+count. So the four ledgers cannot say for certain whether reasoning was billed. What
+they do show is the size of each fallback reply against the output tokens billed for it:
+
+| Drill | Fallback model | Output tokens billed | Reply size | Reading |
+|---|---|---|---|---|
+| intake | gpt-5.6-luna | 309 | 1,131 characters of JSON | consistent with the reply alone |
+| enrichment | gpt-5.6-luna | 96 | three tool calls | consistent with the reply alone |
+| risk_scoring | gpt-5.6-terra | 169 | 107 characters of JSON | about 100 or more tokens beyond the reply |
+| recommendation | gpt-5.6-terra | 62 | 191 characters of JSON | consistent with the reply alone |
+
+For comparison, the primary bills 69 output tokens for a risk scoring reply of the same
+shape. So the strong-tier fallback model very likely spent reasoning tokens on the risk
+scoring request, on the order of 100, and they were billed as output. The other three
+calls show no sign of it. The adapter sends no reasoning setting to these models, so
+they use their own default. In small probe requests the same models reported zero
+reasoning tokens.
+
+This is an inference from sizes, not a measurement. Settling it needs the adapter to
+record the vendor's reasoning-token count per call, which it does not do yet.
+
+### Limits of this section
+
+- One case (APP-1004), one run per drill, faults injected rather than a real outage.
+- Deny and refer cases have not been run on the fallback vendor.
+- No cost figures until the fallback models' prices are added.
