@@ -44,7 +44,7 @@ def _call_arguments(request: LLMRequest, model: str) -> dict[str, Any]:
     system = [{"role": "system", "content": request.system}] if request.system else []
     arguments: dict[str, Any] = {
         "model": model,
-        "max_tokens": request.max_output_tokens,
+        "max_completion_tokens": request.max_output_tokens,
         "messages": system + [_message(message) for message in request.messages],
     }
     if request.tools:

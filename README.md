@@ -157,8 +157,8 @@ intake marking a yes/no or numeric field `missing` when the form states it outri
 
 ### Known limits of the adapters
 
-- The OpenAI-compatible adapter sends `max_tokens`, which local servers accept. Some newer
-  hosted models expect `max_completion_tokens` instead and would reject the request.
+- The OpenAI-compatible adapter sends `max_completion_tokens`, which current hosted models
+  require. An older local server that only knows `max_tokens` would ignore or reject it.
 - Tool definitions are sent without a strict-schema flag, so a model can return tool
   arguments that do not match the schema. Tool arguments are validated in our code.
 - When a real Anthropic client is built, the adapter asks the Models API once per model
