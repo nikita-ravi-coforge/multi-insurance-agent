@@ -39,7 +39,18 @@ def test_openai_compatible_thinking_off_sends_no_reasoning_parameter() -> None:
 
     H.adapter(sdk, thinking="off").complete(_request())
 
-    assert sorted(sdk.calls[0]) == ["max_tokens", "messages", "model"]
+    assert sorted(sdk.calls[0]) == ["max_completion_tokens", "messages", "model"]
+
+
+def test_openai_compatible_output_limit_is_sent_as_max_completion_tokens() -> None:
+    # Recorded 2026-12-04 from two hosted models: "Unsupported parameter: 'max_tokens' is
+    # not supported with this model. Use 'max_completion_tokens' instead."
+    sdk = StubSDK(H.text("hi"))
+
+    H.adapter(sdk).complete(_request())
+
+    assert sdk.calls[0]["max_completion_tokens"] == _request().max_output_tokens
+    assert "max_tokens" not in sdk.calls[0]
 
 
 def test_openai_compatible_thinking_on_is_refused_at_startup() -> None:
