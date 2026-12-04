@@ -322,3 +322,19 @@ def test_render_trace_token_line_says_nothing_about_reasoning_when_none_was_repo
     call = {"model": "m", "input_tokens": 1_000, "output_tokens": 500}
 
     assert "  tokens    1,500 total = 1,000 in + 500 out" in _step_trace([call])
+
+
+def test_render_trace_ok_attempt_line_too_long_for_the_width_shows_total_tokens_uncut() -> None:
+    # Recorded shape: a dated model id from the fallback vendor made this line 113 wide.
+    failed = {"model": "a-strong-model-xx", "role": "primary", "provider": "vendor-a"}
+    failed |= {"attempt": 1, "waited_ms": 0, "error": "LLMTimeout: injected timeout"}
+    answered = {"model": "b-strong-2026-07-09-long", "role": "fallback", "attempt": 2}
+    answered |= {"provider": "vendor-b-compatible", "waited_ms": 0}
+    answered |= {"input_tokens": 2_330, "output_tokens": 131}
+
+    lines = _step_trace([failed, answered])
+
+    line = next(line for line in lines if " fallback " in line)
+    assert line.endswith("  ok      2,461 tokens")
+    assert len(line) <= 108
+    assert "..." not in line
