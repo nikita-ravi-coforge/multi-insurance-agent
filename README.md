@@ -131,17 +131,33 @@ model id.
 ### How many attempts a model call gets
 
 - Attempts on the primary model = 1 + `CASEFILE_LLM_MAX_RETRIES`.
-- The fallback model then gets one more attempt. By default each tier falls back to the
-  other tier's model, so the fallback is always a different model. Override per tier with
-  `CASEFILE_FALLBACK_MODEL_FAST` and `CASEFILE_FALLBACK_MODEL_STRONG`.
+- The fallback model then gets one more attempt.
 - If every attempt fails, the step fails, rule R5 fires and the case is referred to a human.
-- The fallback can be another vendor, so an outage at the primary vendor does not take the
-  fallback down with it. Set `CASEFILE_FALLBACK_PROVIDER`, both fallback models and
-  `CASEFILE_FALLBACK_BASE_URL` in `.env`. On another vendor both models must be named;
-  startup fails with a clear message otherwise.
+
+### The fallback is on another vendor
+
+By default the primary is Anthropic and the fallback is an OpenAI model deployed on Azure
+Foundry, reached through the OpenAI-compatible adapter. An outage at one vendor therefore
+does not take the fallback down with it. `config/models.yaml` names the fallback provider
+and both fallback models. Two values are per account and live in `.env` only:
+
+```
+CASEFILE_FALLBACK_BASE_URL=https://<resource>.services.ai.azure.com/openai/v1/
+OPENAI_API_KEY=...
+```
+
+- If either is missing, `run` stops before any case runs, exits 2 and names the variable.
+- On Azure Foundry a model id is the deployment name. Override the two fallback models
+  with `CASEFILE_FALLBACK_MODEL_FAST` and `CASEFILE_FALLBACK_MODEL_STRONG`.
+- A request the primary rejects outright (bad key, unknown model id) is not retried on the
+  primary, but the other vendor still gets its one attempt, because it has its own key
+  and model ids. On a same-provider fallback it would not be sent on.
+- To keep the fallback on the primary's provider instead, set `CASEFILE_FALLBACK_PROVIDER`
+  to that provider and name both fallback models.
+- Tests and CI use a scripted model and need no key and no base URL.
 
 With the default `CASEFILE_LLM_MAX_RETRIES=2` that is 3 attempts on the primary and 1 on
-the fallback, 4 in total.
+the fallback, 4 in total. This applies to each model call a step makes.
 
 The final line of a failed run is built from the attempts recorded in the ledger, for
 example `failed after 4 attempts (3 on <model>, 1 on fallback <model>)`.

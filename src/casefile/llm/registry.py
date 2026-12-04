@@ -40,9 +40,15 @@ def build_adapter(settings: Settings) -> LLMClient:
 def build_fallback_adapter(settings: Settings) -> LLMClient:
     """The adapter used after the primary runs out of retries: each tier's fallback model."""
     models = {"fast": settings.fallback_model_fast, "strong": settings.fallback_model_strong}
-    # The primary's base URL belongs to the primary provider's server.
-    inherited = settings.base_url if settings.fallback_provider == settings.provider else None
-    settings = settings.model_copy(update={"base_url": settings.fallback_base_url or inherited})
+    # The primary's base URL belongs to the primary provider's server and is never borrowed.
+    same_provider = settings.fallback_provider == settings.provider
+    base_url = settings.fallback_base_url or (settings.base_url if same_provider else None)
+    if base_url is None and not same_provider:
+        raise SettingsError(
+            f"the fallback provider {settings.fallback_provider!r} needs its server address: "
+            "set CASEFILE_FALLBACK_BASE_URL in .env"
+        )
+    settings = settings.model_copy(update={"base_url": base_url})
     return _build(settings.fallback_provider, models, settings)
 
 

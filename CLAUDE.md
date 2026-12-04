@@ -114,10 +114,10 @@ Environment variables (documented in `.env.example`; the environment overrides
 CASEFILE_LLM_PROVIDER=anthropic          # which adapter
 CASEFILE_MODEL_FAST=                     # model id for the fast tier
 CASEFILE_MODEL_STRONG=                   # model id for the strong tier
-CASEFILE_FALLBACK_PROVIDER=              # optional; default is the same provider
-CASEFILE_FALLBACK_MODEL_FAST=            # optional; default is the strong tier's model
-CASEFILE_FALLBACK_MODEL_STRONG=          # optional; default is the fast tier's model
-CASEFILE_FALLBACK_BASE_URL=              # the fallback provider's server, when it is another vendor
+CASEFILE_FALLBACK_PROVIDER=              # optional; the default in config/models.yaml is another vendor
+CASEFILE_FALLBACK_MODEL_FAST=            # optional; default from config/models.yaml
+CASEFILE_FALLBACK_MODEL_STRONG=          # optional; default from config/models.yaml
+CASEFILE_FALLBACK_BASE_URL=              # required: the fallback vendor's server (startup fails without it)
 CASEFILE_LLM_TIMEOUT_S=30
 CASEFILE_LLM_MAX_RETRIES=2
 CASEFILE_LLM_THINKING=off                # off or on; translated inside each adapter

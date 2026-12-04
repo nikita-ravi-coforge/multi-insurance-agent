@@ -13,12 +13,18 @@ tiers:
   strong: claude-sonnet-5-5     # CASEFILE_MODEL_STRONG
 
 # Used once per call, after the primary model has run out of retries.
-# Blank means: the same provider, and the other tier's model (fast falls back to the
-# strong model, strong to the fast model), so a fallback is always a different model.
+# The fallback is on another vendor, so an outage at the primary vendor does not take the
+# fallback down with it. These are OpenAI models deployed on Azure Foundry; the ids are
+# the deployment names. The server address and the key are per account and live in .env:
+#   CASEFILE_FALLBACK_BASE_URL   for example https://<resource>.services.ai.azure.com/openai/v1/
+#   OPENAI_API_KEY
+# Startup fails with a message naming the variable if either is missing.
+# For a fallback on the primary's own provider, set CASEFILE_FALLBACK_PROVIDER to that
+# provider and both fallback models in .env.
 fallback:
-  provider:                    # CASEFILE_FALLBACK_PROVIDER
-  fast:                        # CASEFILE_FALLBACK_MODEL_FAST
-  strong:                      # CASEFILE_FALLBACK_MODEL_STRONG
+  provider: openai_compatible  # CASEFILE_FALLBACK_PROVIDER
+  fast: gpt-5.6-luna           # CASEFILE_FALLBACK_MODEL_FAST
+  strong: gpt-5.6-terra        # CASEFILE_FALLBACK_MODEL_STRONG
 
 timeout_s: 30                  # CASEFILE_LLM_TIMEOUT_S
 max_retries: 2                 # CASEFILE_LLM_MAX_RETRIES (attempts on the primary = 1 + this)

@@ -193,7 +193,18 @@ def test_trace_of_a_failed_step_says_why_and_shows_no_output(
 # --- A request the provider rejects: a configuration error ------------------------------
 
 
-def test_run_with_a_rejected_request_makes_one_attempt_and_never_waits_or_falls_back(
+@pytest.fixture
+def same_provider_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fallback on the primary's own provider: the other tier's model."""
+    for name in ("CASEFILE_FALLBACK_MODEL_FAST", "CASEFILE_FALLBACK_MODEL_STRONG"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CASEFILE_FALLBACK_PROVIDER", "anthropic")
+    monkeypatch.setenv("CASEFILE_FALLBACK_MODEL_FAST", "spare-fast")
+    monkeypatch.setenv("CASEFILE_FALLBACK_MODEL_STRONG", "spare-strong")
+
+
+@pytest.mark.usefixtures("same_provider_fallback")
+def test_run_with_a_rejected_request_and_a_same_provider_fallback_makes_one_attempt_only(
     tmp_path: Path,
 ) -> None:
     _, waits = _run(tmp_path, "--inject-fault", "risk_scoring:rejected")
@@ -204,6 +215,19 @@ def test_run_with_a_rejected_request_makes_one_attempt_and_never_waits_or_falls_
     assert calls[0]["error"] == "LLMRequestRejected: injected rejected"
 
 
+def test_run_with_a_rejected_request_is_never_retried_but_the_other_provider_gets_its_attempt(
+    tmp_path: Path,
+) -> None:
+    # The repository default puts the fallback on another provider, which has its own
+    # key and model ids and may still answer. Here the drill rejects that attempt too.
+    _, waits = _run(tmp_path, "--inject-fault", "risk_scoring:rejected")
+
+    calls = _calls(tmp_path, "risk_scoring")
+    assert waits == []
+    assert [(call["role"], call["attempt"]) for call in calls] == [("primary", 1), ("fallback", 2)]
+    assert {call["error"] for call in calls} == {"LLMRequestRejected: injected rejected"}
+
+
 def test_run_with_a_rejected_request_refers_the_case_and_exits_three(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -211,13 +235,14 @@ def test_run_with_a_rejected_request_refers_the_case_and_exits_three(
 
     last = capsys.readouterr().out.splitlines()[-1]
     failed = next(e.data for e in _events(tmp_path) if e.type == "step_failed")
+    primary, fallback = (call["model"] for call in failed["model_calls"])
     assert code == 3
     assert failed["kind"] == "configuration"
     assert last.startswith(
         "DECISION refer | no score | rules fired: R5 | status: needs_human_review"
     )
     assert last.endswith(
-        "| risk_scoring failed after 1 attempt (1 on " + failed["model_calls"][0]["model"] + ")"
+        f"| risk_scoring failed after 2 attempts (1 on {primary}, 1 on fallback {fallback})"
     )
 
 
