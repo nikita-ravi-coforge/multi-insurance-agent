@@ -20,6 +20,7 @@ from casefile.llm.settings import SettingsError, load_settings
 from casefile.lookups import Lookups
 from casefile.paths import CONFIG_DIR
 from casefile.pipeline import CaseOutcome, case_id_of, run_case
+from casefile.report import PricingError, case_report, load_pricing, render_report, runs_report
 from casefile.rulebook import RulebookError, load_rulebook
 from casefile.tracing import attempt_lines, render_trace, score_text, trace_entries
 
@@ -126,6 +127,27 @@ def _trace(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report(args: argparse.Namespace) -> int:
+    ledgers = sorted(args.runs_dir.glob("*.jsonl")) if args.runs_dir.is_dir() else []
+    if not ledgers:
+        raise CliError(f"no ledger files (*.jsonl) in {args.runs_dir}")
+    pricing = load_pricing(args.pricing)
+    report = runs_report([case_report(read_events(path), pricing) for path in ledgers])
+    if args.json:
+        print(report.model_dump_json(indent=2))
+    else:
+        print(render_report(report, str(args.runs_dir), pricing))
+    return 0
+
+
+def _report_parser(commands: argparse._SubParsersAction) -> None:
+    report = commands.add_parser("report", help="cost and latency from a directory of ledgers")
+    report.add_argument("runs_dir", type=Path, help="a directory of ledger files (*.jsonl)")
+    report.add_argument("--pricing", type=Path, default=CONFIG_DIR / "pricing.yaml")
+    report.add_argument("--json", action="store_true", help="print the report as JSON")
+    report.set_defaults(run=_report)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="casefile")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -143,7 +165,11 @@ def _parser() -> argparse.ArgumentParser:
     trace.add_argument("ledger", type=Path, help="a ledger file, for example runs/<case>.jsonl")
     trace.add_argument("--json", action="store_true", help="print the entries as JSON")
     trace.set_defaults(run=_trace)
+    _report_parser(commands)
     return parser
+
+
+_USAGE_ERRORS = (CliError, FaultSpecError, LedgerError, SettingsError, RulebookError, PricingError)
 
 
 def main(
@@ -157,6 +183,6 @@ def main(
     args.llm, args.sleep = llm, sleep
     try:
         return args.run(args)
-    except (CliError, FaultSpecError, LedgerError, SettingsError, RulebookError) as error:
+    except _USAGE_ERRORS as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

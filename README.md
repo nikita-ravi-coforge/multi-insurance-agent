@@ -82,7 +82,23 @@ python -m tests.replay APP-1001
 python -m casefile trace runs/replay/APP-1001.jsonl
 ```
 
-`python -m casefile report runs/` arrives with the cost and latency phase.
+### Cost and latency
+
+```
+python -m casefile report runs/
+python -m casefile report runs/ --json
+```
+
+- Reads every ledger (`*.jsonl`) directly inside the directory; sub-directories are ignored.
+- Per case and per agent: model, model calls, retries, attempts, input and output tokens,
+  cost, duration and share of the case; then the slowest step.
+- Cost is priced per model call at the model that answered it, from `config/pricing.yaml`
+  (`--pricing FILE` reads another price file). Retries and fallbacks are included. A
+  model with no price shows `n/a`, never zero.
+- Ends with the mean per agent and the mean per case scaled to 1,000 and 10,000 cases,
+  with the hours those would take run one after another.
+
+The measured numbers and the real-time versus batch analysis are in `docs/cost-latency.md`.
 
 ## Data handling
 
