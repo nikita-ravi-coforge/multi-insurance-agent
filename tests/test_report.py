@@ -77,9 +77,9 @@ def _close(ledger: Ledger, decision: str, status: str) -> tuple[Event, ...]:
     return ledger.events
 
 
-def full_case(case_id: str = "case-a") -> tuple[Event, ...]:
+def full_case(case_id: str = "case-a", path: Path | None = None) -> tuple[Event, ...]:
     """Four steps, 10,000 ms in all. Risk scoring fails once and is answered by the fallback."""
-    ledger = Ledger(case_id)
+    ledger = Ledger(case_id, path)
     open_case(ledger, {"business_name": "Test Co"}, AS_OF, "test-version")
     _step(ledger, "intake", [_ok("cheap", 1_000, 500)], 1_000)
     _step(ledger, "enrichment", [_ok("cheap", 2_000, 100), _ok("cheap", 3_000, 150)], 2_000)
@@ -89,9 +89,9 @@ def full_case(case_id: str = "case-a") -> tuple[Event, ...]:
     return _close(ledger, "approve", "decided")
 
 
-def short_case(case_id: str = "case-b") -> tuple[Event, ...]:
+def short_case(case_id: str = "case-b", path: Path | None = None) -> tuple[Event, ...]:
     """Intake completes; enrichment fails without a billed token."""
-    ledger = Ledger(case_id)
+    ledger = Ledger(case_id, path)
     open_case(ledger, {"business_name": "Test Co"}, AS_OF, "test-version")
     _step(ledger, "intake", [_ok("cheap", 1_000, 500)], 1_000)
     _step(ledger, "enrichment", [_failed("cheap")], 0, failed=True)
