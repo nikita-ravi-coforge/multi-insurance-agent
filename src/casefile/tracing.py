@@ -287,15 +287,20 @@ def _measure_lines(entry: TraceEntry) -> list[str]:
 def _attempt_line(number: int, call: dict[str, JsonValue], widths: tuple[int, int]) -> str:
     """One model call: role, provider, model, attempt, wait, then the outcome.
 
-    When the error does not fit the width, only its type is shown; the ERRORS block of
-    the trace has it in full.
+    When the outcome does not fit the width it is shortened, never cut: an error to its
+    type (the ERRORS block has it in full), token counts to their total (the step's
+    `tokens` line has the split).
     """
     provider, model = (str(call.get(key) or "-") for key in ("provider", "model"))
     who = f"{call.get('role', '-'):<8} {provider:<{widths[0]}} {model:<{widths[1]}}"
     start = f"    {number}  {who} attempt {call.get('attempt', 1)}"
     start += f"  waited {call.get('waited_ms', 0):>5,} ms"
     if "error" not in call:
-        return _cut(f"{start}  ok      {call['input_tokens']:,} in + {call['output_tokens']:,} out")
+        tokens_in, tokens_out = call["input_tokens"], call["output_tokens"]
+        split = f"{start}  ok      {tokens_in:,} in + {tokens_out:,} out"
+        return (
+            split if len(split) <= WIDTH else f"{start}  ok      {tokens_in + tokens_out:,} tokens"
+        )
     error = str(call["error"])
     fits = len(f"{start}  failed  {error}") <= WIDTH
     return _cut(f"{start}  failed  {error if fits else error.split(':', maxsplit=1)[0]}")

@@ -329,7 +329,7 @@ def test_render_trace_ok_attempt_line_too_long_for_the_width_shows_total_tokens_
     failed = {"model": "a-strong-model-xx", "role": "primary", "provider": "vendor-a"}
     failed |= {"attempt": 1, "waited_ms": 0, "error": "LLMTimeout: injected timeout"}
     answered = {"model": "b-strong-2026-07-09-long", "role": "fallback", "attempt": 2}
-    answered |= {"provider": "vendor-b-compatible", "waited_ms": 0}
+    answered |= {"provider": "vendor-compatible", "waited_ms": 0}  # 17 wide, as recorded
     answered |= {"input_tokens": 2_330, "output_tokens": 131}
 
     lines = _step_trace([failed, answered])
