@@ -221,3 +221,20 @@ def test_build_adapter_primary_never_uses_the_fallback_base_url(stub_provider: S
     both = stub_provider.model_copy(update={"fallback_base_url": "http://spare.invalid"})
 
     assert registry.build_adapter(both).settings.base_url is None
+
+
+def test_compose_labels_each_attempt_with_the_provider_from_the_settings(
+    stub_provider: Settings,
+) -> None:
+    mixed = stub_provider.model_copy(
+        update={"provider": "vendor-a", "fallback_provider": "vendor-b"}
+    )
+    primary = FakeLLM({"risk_scoring": [LLMTimeout("slow")] * 3})
+    fallback = FakeLLM({"risk_scoring": ["answer"]})
+
+    reply = registry.compose(mixed, primary, fallback, sleep=lambda _: None).complete(REQUEST)
+
+    assert [(a.role, a.provider) for a in reply.attempts] == [
+        *[("primary", "vendor-a")] * 3,
+        ("fallback", "vendor-b"),
+    ]
