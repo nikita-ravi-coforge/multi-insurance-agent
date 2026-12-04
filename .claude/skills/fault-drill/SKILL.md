@@ -17,7 +17,8 @@ Faults are injected from outside the pipeline. Pipeline code never checks a case
 - **In a demo run:** `python -m casefile run <application.json> --inject-fault <step>:<kind>`
   wraps the real client with the same fault wrapper.
 
-Kinds: `timeout`, `rate_limit`, `server_error`, `malformed_reply`.
+Kinds: `timeout`, `rate_limit`, `server_error`, `malformed_reply`, `rejected`.
+`rejected` stands for a bad key or an unknown model id: one attempt, no retry, exit code 3.
 `lookup_timeout` is not built: there is no lookup-side fault injector and no retry inside
 `lookups/`. Lookup data that cannot be read raises `LookupUnavailable`, which fails the
 enrichment step at once and refers the case under R5.
