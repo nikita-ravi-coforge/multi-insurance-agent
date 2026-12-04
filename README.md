@@ -98,6 +98,8 @@ python -m casefile report runs/ --json
 - Ends with the mean per agent and the mean per case scaled to 1,000 and 10,000 cases,
   with the hours those would take run one after another.
 
+The measured numbers and the real-time versus batch analysis are in `docs/cost-latency.md`.
+
 ## Data handling
 
 All data in this lab is invented. The points below describe what the code does with it.
