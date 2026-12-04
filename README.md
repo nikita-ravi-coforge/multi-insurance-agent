@@ -135,6 +135,10 @@ model id.
   other tier's model, so the fallback is always a different model. Override per tier with
   `CASEFILE_FALLBACK_MODEL_FAST` and `CASEFILE_FALLBACK_MODEL_STRONG`.
 - If every attempt fails, the step fails, rule R5 fires and the case is referred to a human.
+- The fallback can be another vendor, so an outage at the primary vendor does not take the
+  fallback down with it. Set `CASEFILE_FALLBACK_PROVIDER`, both fallback models and
+  `CASEFILE_FALLBACK_BASE_URL` in `.env`. On another vendor both models must be named;
+  startup fails with a clear message otherwise.
 
 With the default `CASEFILE_LLM_MAX_RETRIES=2` that is 3 attempts on the primary and 1 on
 the fallback, 4 in total.

@@ -117,6 +117,7 @@ CASEFILE_MODEL_STRONG=                   # model id for the strong tier
 CASEFILE_FALLBACK_PROVIDER=              # optional; default is the same provider
 CASEFILE_FALLBACK_MODEL_FAST=            # optional; default is the strong tier's model
 CASEFILE_FALLBACK_MODEL_STRONG=          # optional; default is the fast tier's model
+CASEFILE_FALLBACK_BASE_URL=              # the fallback provider's server, when it is another vendor
 CASEFILE_LLM_TIMEOUT_S=30
 CASEFILE_LLM_MAX_RETRIES=2
 CASEFILE_LLM_THINKING=off                # off or on; translated inside each adapter
