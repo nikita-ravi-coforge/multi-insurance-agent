@@ -238,3 +238,21 @@ def test_compose_labels_each_attempt_with_the_provider_from_the_settings(
         *[("primary", "vendor-a")] * 3,
         ("fallback", "vendor-b"),
     ]
+
+
+# --- Which variable holds a provider's key ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("provider", "variable"),
+    [("anthropic", "ANTHROPIC_API_KEY"), ("openai_compatible", "OPENAI_API_KEY")],
+)
+def test_key_variable_names_the_environment_variable_each_provider_reads(
+    provider: str, variable: str
+) -> None:
+    assert registry.key_variable(provider) == variable
+
+
+@pytest.mark.parametrize("provider", ["acme", None])
+def test_key_variable_of_a_provider_it_does_not_know_is_none(provider: str | None) -> None:
+    assert registry.key_variable(provider) is None
