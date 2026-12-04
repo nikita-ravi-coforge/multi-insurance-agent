@@ -228,3 +228,80 @@ def runs_report(cases: Sequence[CaseCost]) -> RunsReport:
         agents=_agent_means(cases),
         scale=scale,
     )
+
+
+# --- The readable report ----------------------------------------------------------------
+
+WIDTH = 108  # the same width as the trace, so both fit one screenshot
+_RULE = "=" * WIDTH
+_HEAD = (
+    f"  {'step':<15}{'model':<20}{'calls':>6}{'retries':>8}{'attempts':>9}"
+    f"{'input':>8}{'output':>8}{'cost':>9}{'duration':>11}{'share':>6}"
+)
+_AGENT_HEAD = f"  {'step':<15}{'runs':>5}{'input':>9}{'output':>8}{'cost':>9}{'duration':>11}"
+
+
+def _usd(cost: float | None, places: int = 4) -> str:
+    return "n/a" if cost is None else f"${cost:,.{places}f}"
+
+
+def _numbers(row: StepCost | CaseCost, share: float) -> str:
+    """The columns a step row and a total row share: tokens, cost, duration and share."""
+    tokens = f"{row.input_tokens:>8,}{row.output_tokens:>8,}"
+    return f"{tokens}{_usd(row.cost_usd):>9}{row.duration_ms:>8,} ms{share:>6.0%}"
+
+
+def _step_rows(step: StepCost) -> list[str]:
+    model = step.models[0] if step.models else "none"
+    counts = f"{step.model_calls:>6}{step.retries:>8}{step.attempts:>9}"
+    row = f"  {step.step:<15}{model:<20}{counts}{_numbers(step, step.duration_share)}"
+    others = ", ".join(step.models[1:])
+    return [row, f"{'':<17}also called: {others}"] if others else [row]
+
+
+def _case_lines(case: CaseCost) -> list[str]:
+    lines = [f"CASE {case.case_id}   {case.decision or 'no decision'}   {case.status}", _HEAD]
+    lines += [row for step in case.steps for row in _step_rows(step)]
+    counts = f"{case.model_calls:>6}{case.retries:>8}{'':>9}"
+    lines.append(f"  {'total':<35}{counts}{_numbers(case, 1.0 if case.duration_ms else 0.0)}")
+    if case.slowest_step:
+        slowest = next(step for step in case.steps if step.step == case.slowest_step)
+        took = f"{slowest.duration_ms:,} ms, {case.slowest_share:.0%} of the case"
+        lines.append(f"  slowest step: {case.slowest_step}, {took}")
+    return [*lines, ""]
+
+
+def _agent_lines(report: RunsReport) -> list[str]:
+    rows = [
+        f"  {a.step:<15}{a.runs:>5}{a.mean_input_tokens:>9,.0f}{a.mean_output_tokens:>8,.0f}"
+        f"{_usd(a.mean_cost_usd):>9}{a.mean_duration_ms:>8,.0f} ms"
+        for a in report.agents
+    ]
+    return ["MEAN PER AGENT   over the runs in which the agent ran", _AGENT_HEAD, *rows, ""]
+
+
+def _scale_lines(report: RunsReport) -> list[str]:
+    if report.mean_duration_ms is None:
+        return []
+    runs = f"{report.runs} run{'s' if report.runs != 1 else ''}"
+    seconds = report.mean_duration_ms / 1000
+    lines = [f"SCALE   mean of {runs}: {_usd(report.mean_cost_usd)} and {seconds:.1f} s per case"]
+    if report.priced_runs != report.runs:
+        priced = f"{report.priced_runs} run{'s' if report.priced_runs != 1 else ''}"
+        lines.append(f"  cost is the mean of the {priced} in which every model had a price")
+    for scale in report.scale:
+        cost, hours = _usd(scale.cost_usd, 2), scale.sequential_hours
+        lines.append(f"  {scale.cases:>6,} cases{cost:>12}{hours:>8.1f} h one after another")
+    return lines
+
+
+def render_report(report: RunsReport, source: str, pricing: Pricing) -> str:
+    """The report as text: one block per case, the mean per agent, then the scale-up."""
+    runs = f"{report.runs} run{'s' if report.runs != 1 else ''}"
+    lines = [
+        f"COST AND LATENCY   {runs} from {source}",
+        f"prices checked {pricing.checked_on.isoformat()} ({pricing.source_url})",
+        _RULE,
+    ]
+    lines += [line for case in report.cases for line in _case_lines(case)]
+    return "\n".join([*lines, *_agent_lines(report), *_scale_lines(report)])

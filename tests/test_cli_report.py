@@ -144,7 +144,8 @@ def test_report_with_a_model_that_has_no_price_prints_no_cost_instead_of_zero(
 def test_report_lines_fit_the_screenshot_width(
     capsys: pytest.CaptureFixture[str], runs: Path, prices: Path
 ) -> None:
-    assert max(len(line) for line in _report(capsys, runs, prices)) <= 108
+    # The first line holds the directory as given, which is as long as the caller made it.
+    assert max(len(line) for line in _report(capsys, runs, prices)[1:]) <= 108
 
 
 def test_report_json_prints_the_same_numbers_as_data(
