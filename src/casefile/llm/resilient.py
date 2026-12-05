@@ -37,6 +37,7 @@ class Route:
 
     client: LLMClient
     models: Mapping[str, str]
+    provider: str | None = None  # shown next to the model in the trace
 
 
 def _ms(seconds: float) -> int:
@@ -109,7 +110,8 @@ class Resilient:
         """One call. The outcome is returned, not raised, and recorded either way."""
         route = self._routes[role]
         began = self._timer()
-        seen = {"role": role, "model": route.models[request.tier], "waited_ms": _ms(waited)}
+        seen = {"role": role, "provider": route.provider, "waited_ms": _ms(waited)}
+        seen |= {"model": route.models[request.tier]}
         try:
             reply = route.client.complete(request)
         except LLMError as error:

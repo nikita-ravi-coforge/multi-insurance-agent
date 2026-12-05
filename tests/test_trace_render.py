@@ -11,8 +11,8 @@ from casefile.llm.fake import FaultInjector, parse_fault
 from casefile.llm.resilient import Resilient, Route
 from casefile.pipeline import run_case, run_step
 from casefile.rulebook import Rulebook
-from casefile.tracing import render_trace, trace_entries
-from tests.builders import AS_OF, an_intake_proposal, an_open_ledger
+from casefile.tracing import attempt_lines, render_trace, trace_entries
+from tests.builders import AS_OF, REPO_ROOT, an_intake_proposal, an_open_ledger
 from tests.scripted import (
     application,
     fake_from,
@@ -218,8 +218,123 @@ def test_render_trace_of_a_retried_step_lists_each_attempt_with_its_error_and_wa
     )
     assert lines[start + 4 : start + 7] == [
         "  ATTEMPTS  every model call of this step, in order",
-        "    1  primary   model-strong       attempt 1  waited     0 ms  failed  "
+        "    1  primary  - model-strong    attempt 1  waited     0 ms  failed  "
         "LLMTimeout: injected timeout",
-        "    2  primary   scripted-strong    attempt 2  waited   500 ms  ok      "
-        "3,600 in + 110 out",
+        "    2  primary  - scripted-strong attempt 2  waited   500 ms  ok      3,600 in + 110 out",
     ]
+
+
+# --- Attempt lines: which vendor, in aligned columns --------------------------------------
+
+
+def _fallback_run(rulebook: Rulebook, fault: str) -> list[str]:
+    """APP-1001 with the primary on vendor-a and a fallback on a vendor with long names."""
+    model = fake_from(raw_replies(CASE))
+    injected = parse_fault(fault)
+    primary = Route(
+        FaultInjector(model, injected), {"fast": "a-fast", "strong": "a-strong"}, "vendor-a"
+    )
+    spare = {"fast": "b-fast", "strong": "b-strong"}
+    fallback = Route(FaultInjector(model, injected), spare, "vendor-b-compatible")
+    client = Resilient(primary, fallback, max_retries=2, sleep=lambda _: None, timer=lambda: 0.0)
+    outcome = run_case(
+        application(CASE),
+        llm=client,
+        lookups=repository_lookups(rulebook),
+        rulebook=rulebook,
+        as_of=AS_OF,
+        timer=lambda: 0.0,
+    )
+    lines = render_trace(outcome.events).splitlines()
+    start = next(n for n, line in enumerate(lines) if line.startswith("  ATTEMPTS"))
+    return lines[start + 1 : start + 5]
+
+
+def test_render_trace_attempt_lines_show_the_provider_next_to_the_model(
+    rulebook: Rulebook,
+) -> None:
+    lines = _fallback_run(rulebook, "risk_scoring:timeout:3")
+
+    assert [line.split()[1:4] for line in lines] == [
+        *[["primary", "vendor-a", "a-strong"]] * 3,
+        ["fallback", "vendor-b-compatible", "scripted-strong"],
+    ]
+
+
+def test_render_trace_attempt_lines_keep_their_columns_aligned_across_vendors(
+    rulebook: Rulebook,
+) -> None:
+    lines = _fallback_run(rulebook, "risk_scoring:timeout:3")
+
+    assert len({line.index(" attempt ") for line in lines}) == 1
+    assert len({line.index(" waited ") for line in lines}) == 1
+    assert len({line.index("vendor-") for line in lines}) == 1
+
+
+def test_render_trace_attempt_line_too_long_for_the_width_keeps_the_error_type(
+    rulebook: Rulebook,
+) -> None:
+    lines = _fallback_run(rulebook, "risk_scoring:malformed_reply")
+
+    assert max(len(line) for line in lines) <= 108
+    assert all("  failed  LLMBadReply" in line for line in lines)
+
+
+def test_render_trace_attempt_line_from_a_ledger_without_providers_shows_a_dash() -> None:
+    entry = trace_entries(read_events(REPO_ROOT / "docs/evidence/drills/phase5-b/APP-1004.jsonl"))[
+        2
+    ]
+
+    lines = attempt_lines(entry)[1:]
+
+    assert [line.split()[1:3] for line in lines][0] == ["primary", "-"]
+    assert len({line.index(" attempt ") for line in lines}) == 1
+
+
+# --- Reasoning tokens in the trace ------------------------------------------------------
+
+
+def _step_trace(calls: list[dict[str, object]]) -> list[str]:
+    ledger = an_open_ledger()
+    entry = {"step": "risk_scoring", "agent": "risk_scoring_agent"}
+    ledger.append("step_started", entry | {"input": {}})
+    tokens = {"input": 1_000, "output": 500, "total": 1_500}
+    end = {"attempts": 1, "duration_ms": 10, "tokens_used": tokens, "model_calls": calls}
+    ledger.append("step_completed", entry | end)
+    return render_trace(ledger.events).splitlines()
+
+
+def test_render_trace_token_line_says_how_much_of_the_output_was_reasoning() -> None:
+    call = {"model": "m", "input_tokens": 1_000, "output_tokens": 500, "reasoning_tokens": 120}
+
+    lines = _step_trace([call])
+
+    assert "  tokens    1,500 total = 1,000 in + 500 out (120 of the output is reasoning)" in lines
+
+
+def test_render_trace_token_line_shows_a_reported_zero() -> None:
+    call = {"model": "m", "input_tokens": 1_000, "output_tokens": 500, "reasoning_tokens": 0}
+
+    assert any(line.endswith("(0 of the output is reasoning)") for line in _step_trace([call]))
+
+
+def test_render_trace_token_line_says_nothing_about_reasoning_when_none_was_reported() -> None:
+    call = {"model": "m", "input_tokens": 1_000, "output_tokens": 500}
+
+    assert "  tokens    1,500 total = 1,000 in + 500 out" in _step_trace([call])
+
+
+def test_render_trace_ok_attempt_line_too_long_for_the_width_shows_total_tokens_uncut() -> None:
+    # Recorded shape: a dated model id from the fallback vendor made this line 113 wide.
+    failed = {"model": "a-strong-model-xx", "role": "primary", "provider": "vendor-a"}
+    failed |= {"attempt": 1, "waited_ms": 0, "error": "LLMTimeout: injected timeout"}
+    answered = {"model": "b-strong-2026-07-09-long", "role": "fallback", "attempt": 2}
+    answered |= {"provider": "vendor-compatible", "waited_ms": 0}  # 17 wide, as recorded
+    answered |= {"input_tokens": 2_330, "output_tokens": 131}
+
+    lines = _step_trace([failed, answered])
+
+    line = next(line for line in lines if " fallback " in line)
+    assert line.endswith("  ok      2,461 tokens")
+    assert len(line) <= 108
+    assert "..." not in line

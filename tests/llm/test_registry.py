@@ -30,7 +30,13 @@ def test_build_fallback_adapter_gives_each_tier_the_other_tiers_model(
 
 
 def test_build_fallback_adapter_uses_the_fallback_provider(stub_provider: Settings) -> None:
-    mixed = stub_provider.model_copy(update={"provider": "nowhere", "fallback_provider": "stub"})
+    mixed = stub_provider.model_copy(
+        update={
+            "provider": "nowhere",
+            "fallback_provider": "stub",
+            "fallback_base_url": "https://spare.invalid/v1/",
+        }
+    )
 
     client = registry.build_fallback_adapter(mixed)
 
@@ -55,14 +61,16 @@ def test_registry_entry_resolves_to_an_llm_client_class(provider: str) -> None:
     assert issubclass(adapter_class, LLMClient)
 
 
-def test_build_fallback_adapter_other_provider_does_not_inherit_the_primary_base_url(
+def test_build_fallback_adapter_other_provider_without_its_base_url_fails_naming_the_variable(
     stub_provider: Settings,
 ) -> None:
+    # The primary's base URL is never borrowed: it belongs to another vendor's server.
     mixed = stub_provider.model_copy(
         update={"provider": "nowhere", "fallback_provider": "stub", "base_url": "http://a.invalid"}
     )
 
-    assert registry.build_fallback_adapter(mixed).settings.base_url is None
+    with pytest.raises(SettingsError, match="stub.*CASEFILE_FALLBACK_BASE_URL"):
+        registry.build_fallback_adapter(mixed)
 
 
 def test_build_fallback_adapter_same_provider_keeps_the_base_url(stub_provider: Settings) -> None:
@@ -213,3 +221,38 @@ def test_build_adapter_primary_never_uses_the_fallback_base_url(stub_provider: S
     both = stub_provider.model_copy(update={"fallback_base_url": "http://spare.invalid"})
 
     assert registry.build_adapter(both).settings.base_url is None
+
+
+def test_compose_labels_each_attempt_with_the_provider_from_the_settings(
+    stub_provider: Settings,
+) -> None:
+    mixed = stub_provider.model_copy(
+        update={"provider": "vendor-a", "fallback_provider": "vendor-b"}
+    )
+    primary = FakeLLM({"risk_scoring": [LLMTimeout("slow")] * 3})
+    fallback = FakeLLM({"risk_scoring": ["answer"]})
+
+    reply = registry.compose(mixed, primary, fallback, sleep=lambda _: None).complete(REQUEST)
+
+    assert [(a.role, a.provider) for a in reply.attempts] == [
+        *[("primary", "vendor-a")] * 3,
+        ("fallback", "vendor-b"),
+    ]
+
+
+# --- Which variable holds a provider's key ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("provider", "variable"),
+    [("anthropic", "ANTHROPIC_API_KEY"), ("openai_compatible", "OPENAI_API_KEY")],
+)
+def test_key_variable_names_the_environment_variable_each_provider_reads(
+    provider: str, variable: str
+) -> None:
+    assert registry.key_variable(provider) == variable
+
+
+@pytest.mark.parametrize("provider", ["acme", None])
+def test_key_variable_of_a_provider_it_does_not_know_is_none(provider: str | None) -> None:
+    assert registry.key_variable(provider) is None

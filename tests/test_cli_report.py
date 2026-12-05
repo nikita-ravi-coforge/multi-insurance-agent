@@ -7,7 +7,9 @@ import pytest
 import yaml
 
 from casefile.cli import main
-from tests.test_report import PRICING, full_case, short_case
+from casefile.ledger import Ledger, open_case
+from tests.builders import AS_OF
+from tests.test_report import PRICING, _close, _ok, _step, full_case, short_case
 
 
 @pytest.fixture
@@ -199,3 +201,21 @@ def test_report_without_pricing_option_uses_the_repository_price_file(
     assert main(["report", str(runs)]) == 0
 
     assert "https://platform.claude.com" in capsys.readouterr().out.splitlines()[1]
+
+
+def test_report_shows_reasoning_tokens_under_the_step_only_when_a_call_reported_them(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, prices: Path
+) -> None:
+    directory = tmp_path / "reasoned"
+    directory.mkdir()
+    ledger = Ledger("case-r", directory / "case-r.jsonl")
+    open_case(ledger, {"business_name": "Test Co"}, AS_OF, "test-version")
+    _step(ledger, "intake", [_ok("cheap", 1_000, 500)], 1_000)
+    _step(ledger, "risk_scoring", [_ok("dear", 1_000, 500) | {"reasoning_tokens": 120}], 1_000)
+    _close(ledger, "approve", "decided")
+
+    lines = _report(capsys, directory, prices)
+
+    row = next(n for n, line in enumerate(lines) if line.split()[:1] == ["risk_scoring"])
+    assert lines[row + 1].strip() == "reasoning: 120 of the 500 output tokens"
+    assert sum("reasoning:" in line for line in lines) == 1

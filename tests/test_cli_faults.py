@@ -193,7 +193,18 @@ def test_trace_of_a_failed_step_says_why_and_shows_no_output(
 # --- A request the provider rejects: a configuration error ------------------------------
 
 
-def test_run_with_a_rejected_request_makes_one_attempt_and_never_waits_or_falls_back(
+@pytest.fixture
+def same_provider_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fallback on the primary's own provider: the other tier's model."""
+    for name in ("CASEFILE_FALLBACK_MODEL_FAST", "CASEFILE_FALLBACK_MODEL_STRONG"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CASEFILE_FALLBACK_PROVIDER", "anthropic")
+    monkeypatch.setenv("CASEFILE_FALLBACK_MODEL_FAST", "spare-fast")
+    monkeypatch.setenv("CASEFILE_FALLBACK_MODEL_STRONG", "spare-strong")
+
+
+@pytest.mark.usefixtures("same_provider_fallback")
+def test_run_with_a_rejected_request_and_a_same_provider_fallback_makes_one_attempt_only(
     tmp_path: Path,
 ) -> None:
     _, waits = _run(tmp_path, "--inject-fault", "risk_scoring:rejected")
@@ -204,6 +215,19 @@ def test_run_with_a_rejected_request_makes_one_attempt_and_never_waits_or_falls_
     assert calls[0]["error"] == "LLMRequestRejected: injected rejected"
 
 
+def test_run_with_a_rejected_request_is_never_retried_but_the_other_provider_gets_its_attempt(
+    tmp_path: Path,
+) -> None:
+    # The repository default puts the fallback on another provider, which has its own
+    # key and model ids and may still answer. Here the drill rejects that attempt too.
+    _, waits = _run(tmp_path, "--inject-fault", "risk_scoring:rejected")
+
+    calls = _calls(tmp_path, "risk_scoring")
+    assert waits == []
+    assert [(call["role"], call["attempt"]) for call in calls] == [("primary", 1), ("fallback", 2)]
+    assert {call["error"] for call in calls} == {"LLMRequestRejected: injected rejected"}
+
+
 def test_run_with_a_rejected_request_refers_the_case_and_exits_three(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -211,13 +235,14 @@ def test_run_with_a_rejected_request_refers_the_case_and_exits_three(
 
     last = capsys.readouterr().out.splitlines()[-1]
     failed = next(e.data for e in _events(tmp_path) if e.type == "step_failed")
+    primary, fallback = (call["model"] for call in failed["model_calls"])
     assert code == 3
     assert failed["kind"] == "configuration"
     assert last.startswith(
         "DECISION refer | no score | rules fired: R5 | status: needs_human_review"
     )
     assert last.endswith(
-        "| risk_scoring failed after 1 attempt (1 on " + failed["model_calls"][0]["model"] + ")"
+        f"| risk_scoring failed after 2 attempts (1 on {primary}, 1 on fallback {fallback})"
     )
 
 
@@ -227,7 +252,9 @@ def test_run_with_a_rejected_request_says_on_stderr_that_the_configuration_is_wr
     _run(tmp_path, "--inject-fault", "risk_scoring:rejected")
 
     err = capsys.readouterr().err
-    assert err.startswith("configuration error: the provider rejected the risk_scoring request")
+    assert err.startswith(
+        "configuration error: the primary provider (anthropic) rejected the risk_scoring request"
+    )
     assert "LLMRequestRejected: injected rejected" in err
     assert "It was not retried" in err
     assert ".env" in err
@@ -239,3 +266,106 @@ def test_run_with_an_ordinary_failure_does_not_report_a_configuration_error(
     code, _ = _run(tmp_path, "--inject-fault", "risk_scoring:server_error")
 
     assert (code, capsys.readouterr().err) == (0, "")
+
+
+# --- The primary rejects the request, the other vendor answers: never quietly -------------
+
+REJECTED_ONCE = ("--inject-fault", "risk_scoring:rejected:1")
+
+
+def test_run_with_the_primary_rejecting_the_request_completes_the_case_on_the_fallback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, *REJECTED_ONCE)
+
+    calls = _calls(tmp_path, "risk_scoring")
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert [(call["role"], "error" in call) for call in calls] == [
+        ("primary", True),
+        ("fallback", False),
+    ]
+    assert [e.type for e in _events(tmp_path)].count("step_failed") == 0
+    assert last.startswith("DECISION approve | score 0.03, approve band | rules fired: none")
+
+
+def test_run_with_the_primary_rejecting_the_request_exits_three_although_the_case_completed(
+    tmp_path: Path,
+) -> None:
+    code, _ = _run(tmp_path, *REJECTED_ONCE)
+
+    assert code == 3
+
+
+def test_run_with_the_primary_rejecting_the_request_names_the_variables_to_check_on_stderr(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, *REJECTED_ONCE)
+
+    err = capsys.readouterr().err
+    assert err.startswith(
+        "configuration error: the primary provider (anthropic) rejected the risk_scoring request"
+    )
+    assert "LLMRequestRejected: injected rejected" in err
+    assert "ANTHROPIC_API_KEY, CASEFILE_MODEL_FAST, CASEFILE_MODEL_STRONG" in err
+    assert "The fallback answered, so the case was completed." in err
+    assert "referred" not in err
+    assert err.count("configuration error:") == 1
+
+
+def test_run_with_the_primary_rejecting_the_request_shows_it_on_the_attempt_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, *REJECTED_ONCE)
+
+    lines = capsys.readouterr().out.splitlines()
+    step = next(n for n, line in enumerate(lines) if line.split()[:1] == ["risk_scoring"])
+    assert lines[step + 1].split()[:3] == ["1", "primary", "anthropic"]
+    assert "  failed  LLMRequestRejected" in lines[step + 1]
+    assert lines[step + 2].split()[1:3] == ["fallback", "openai_compatible"]
+    assert "  ok  " in lines[step + 2]
+
+
+def test_trace_of_a_step_the_fallback_completed_lists_the_rejection_under_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, *REJECTED_ONCE)
+    capsys.readouterr()
+
+    main(["trace", str(tmp_path / f"{CASE}.jsonl")])
+
+    lines = capsys.readouterr().out.splitlines()
+    start = lines.index("STEP 3  risk_scoring  (risk_scoring_agent)  completed")
+    end = next(n for n in range(start, len(lines)) if lines[n].startswith("STEP 4"))
+    block = lines[start:end]
+    assert "  ERRORS" in block
+    assert "    - model call 1 failed: LLMRequestRejected: injected rejected" in block
+
+
+def test_run_with_both_vendors_rejecting_reports_each_with_its_own_variables(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _ = _run(tmp_path, "--inject-fault", "risk_scoring:rejected")
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert captured.err.count("configuration error:") == 2
+    assert (
+        "the fallback provider (openai_compatible) rejected the risk_scoring request"
+        in captured.err
+    )
+    assert (
+        "OPENAI_API_KEY, CASEFILE_FALLBACK_MODEL_FAST, CASEFILE_FALLBACK_MODEL_STRONG"
+        in captured.err
+    )
+    assert "CASEFILE_FALLBACK_BASE_URL" in captured.err
+    assert captured.err.count("The case was referred for human review.") == 2
+    assert "rules fired: R5" in captured.out.splitlines()[-1]
+
+
+def test_run_with_the_same_request_rejected_in_two_steps_reports_the_provider_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Enrichment makes several model calls; a wrong key fails each the same way.
+    _run(tmp_path, "--inject-fault", "enrichment:rejected:2")
+
+    assert capsys.readouterr().err.count("configuration error:") <= 2

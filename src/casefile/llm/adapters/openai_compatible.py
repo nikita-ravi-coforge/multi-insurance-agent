@@ -1,6 +1,7 @@
 """Adapter for any server that speaks the OpenAI chat completions API."""
 
 import json
+import os
 from collections.abc import Mapping
 from typing import Any
 
@@ -67,6 +68,12 @@ def _call_arguments(request: LLMRequest, model: str) -> dict[str, Any]:
     return arguments
 
 
+def _reasoning_tokens(usage: Any) -> int | None:  # noqa: ANN401 - the SDK's usage object
+    """The server's own count of reasoning tokens, or None when it reports none."""
+    details = getattr(usage, "completion_tokens_details", None)
+    return getattr(details, "reasoning_tokens", None)
+
+
 def _neutral_error(error: openai.APIError) -> LLMError:
     if isinstance(error, openai.APITimeoutError):
         return LLMTimeout(str(error))
@@ -111,21 +118,40 @@ def _reply(request: LLMRequest, response: Any) -> LLMReply:  # noqa: ANN401
         output_tokens=response.usage.completion_tokens,
         model=response.model,
         message=assistant_message(text, calls, provider=PROVIDER, content=None),
+        reasoning_tokens=_reasoning_tokens(response.usage),
     )
+
+
+KEY_VARIABLE = "OPENAI_API_KEY"  # read by the SDK itself; our code never handles the key
+_NO_KEY = f"the {PROVIDER} provider needs an API key: set {KEY_VARIABLE}"
+
+
+def _sdk_client(settings: Settings) -> Any:  # noqa: ANN401 - the provider SDK's client
+    try:
+        return openai.OpenAI(
+            timeout=settings.timeout_s,
+            max_retries=0,  # retries live in llm/resilient.py only
+            base_url=settings.base_url,
+        )
+    except openai.OpenAIError as error:  # the SDK refuses to start without a key
+        raise SettingsError(f"{_NO_KEY} ({error})") from error
 
 
 class OpenAICompatibleAdapter:
     def __init__(self, models: Mapping[str, str], settings: Settings, sdk: Any = None) -> None:  # noqa: ANN401
         self._models = dict(models)
         self._settings = settings
-        self._sdk = sdk or openai.OpenAI(
-            timeout=settings.timeout_s,
-            max_retries=0,  # retries live in llm/resilient.py only
-            base_url=settings.base_url,
-        )
+        self._reads_key = sdk is None  # a client handed in (tests) brings its own
+        self._sdk = sdk or _sdk_client(settings)
 
     def validate(self) -> None:
-        """There is no reasoning switch common to these servers, so `on` cannot be honoured."""
+        """Checked at startup, before any case runs.
+
+        There is no reasoning switch common to these servers, so `on` cannot be honoured.
+        The key is read by the SDK from the environment; here we only check it is there.
+        """
+        if self._reads_key and not os.environ.get(KEY_VARIABLE, "").strip():
+            raise SettingsError(_NO_KEY)
         if self._settings.thinking == "on":
             raise SettingsError(
                 "CASEFILE_LLM_THINKING=on is not supported by the openai_compatible adapter; "

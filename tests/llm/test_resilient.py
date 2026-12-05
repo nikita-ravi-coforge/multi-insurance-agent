@@ -248,3 +248,30 @@ def test_resilient_rejected_request_may_go_to_a_fallback_on_another_provider() -
 
     assert (reply.text, len(primary.requests), clock.waits) == ("from the fallback", 1, [])
     assert [a.role for a in reply.attempts] == ["primary", "fallback"]
+
+
+# --- Which provider each attempt went to --------------------------------------------------
+
+
+def test_resilient_attempts_name_the_provider_of_the_route_they_went_to() -> None:
+    clock = FakeClock()
+    client = Resilient(
+        Route(FakeLLM({"risk_scoring": [LLMTimeout("slow")] * 3}), MODELS, "vendor-a"),
+        Route(FakeLLM({"risk_scoring": [FROM_FALLBACK]}), FALLBACK_MODELS, "vendor-b"),
+        max_retries=2,
+        sleep=clock.sleep,
+        timer=clock.timer,
+    )
+
+    reply = client.complete(REQUEST)
+
+    assert [(a.role, a.provider) for a in reply.attempts] == [
+        *[("primary", "vendor-a")] * 3,
+        ("fallback", "vendor-b"),
+    ]
+
+
+def test_resilient_route_without_a_provider_name_records_none() -> None:
+    client, *_ = _pair([FROM_FALLBACK], [])
+
+    assert [a.provider for a in client.complete(REQUEST).attempts] == [None]

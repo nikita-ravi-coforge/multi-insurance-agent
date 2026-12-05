@@ -74,6 +74,7 @@ class Attempt(_Frozen):
     """One try at a model call, as the retry layer saw it."""
 
     role: Literal["primary", "fallback"]
+    provider: str | None = None  # the provider the attempt went to, when the route names one
     model: str
     error: str | None  # None when this attempt produced the reply
     duration_ms: int
@@ -101,6 +102,9 @@ class LLMReply:
     model: str
     message: Message  # the assistant turn, ready to append to the next request
     attempts: tuple[Attempt, ...] = ()  # set by the retry layer; empty from a bare client
+    # How many of the output tokens were reasoning, where an adapter can tell. Already
+    # counted in `output_tokens`, so this never adds to cost. None means "not reported".
+    reasoning_tokens: int | None = None
 
 
 @runtime_checkable

@@ -206,5 +206,112 @@ measured before it is relied on.
   not checked.
 - **Durations are the steps only.** The total is the sum of the four step durations. It
   leaves out process start-up, reading the rulebook and writing the ledger file.
-- **One provider, one pair of models, list prices.** No other model or provider was
-  measured.
+- **The main table is one provider and one pair of models, at list prices.** The fallback
+  vendor was measured only in the drills in the next section.
+
+## Cross-vendor fallback
+
+Added 2026-12-04, after the measurements above. The fallback now runs on another vendor:
+the primary is Anthropic, the fallback is an OpenAI model deployed on Azure Foundry
+(`gpt-5.6-luna` for the fast tier, `gpt-5.6-terra` for the strong tier), so an outage at
+the primary vendor does not take the fallback down with it.
+
+Four drills on APP-1004, one run each. In each, one step's first three model calls were
+made to fail (`--inject-fault <step>:timeout:3`), so the fallback vendor had to answer.
+Ledgers: `docs/evidence/drills/xvendor-<step>/APP-1004.jsonl`.
+
+| Step forced to fail | Answered by | Decision | Score | Gatekeeper rejections | Fallback call | Step in all | Case in all |
+|---|---|---|---|---|---|---|---|
+| intake | gpt-5.6-luna | approve | 0.03 | 0 | 2,287 ms | 3,798 ms | 9,690 ms |
+| enrichment | gpt-5.6-luna | approve | 0.03 | 0 | 1,619 ms | 4,246 ms | 9,116 ms |
+| risk_scoring | gpt-5.6-terra | approve | 0.00 | 0 | 2,489 ms | 4,003 ms | 10,786 ms |
+| recommendation | gpt-5.6-terra | approve | 0.03 | 0 | 1,364 ms | 2,876 ms | 9,175 ms |
+
+The expected result for APP-1004 is approve with a score from 0.00 to 0.05; a run on the
+primary alone scores 0.03 (`docs/evidence/drills/phase5-intake-fix/APP-1004.jsonl`).
+
+What the drills show:
+
+- **The decision does not change.** All four runs were approved with no gatekeeper
+  rejection.
+- **The same factor, a different weight.** In the risk scoring drill the fallback model
+  proposed the same single factor the primary proposes, `F_PROTECTED_AND_CLAIM_FREE`,
+  citing the same three facts. It gave it a weight of -0.10 where the primary gave -0.07,
+  both inside the allowed range of -0.10 to -0.05. That is the whole difference between a
+  score of 0.00 and 0.03.
+- **A fallback case takes about 1 to 2.5 seconds longer** than the 8.7 s mean: 1.5 s of
+  backoff before the fallback is tried, plus the difference between the two models'
+  response times. All four stayed under 11 s, inside the 30-second budget. These injected
+  timeouts fail instantly; a real outage would add up to 30 s per failed attempt first
+  (see "Retries add wait time" above).
+- **Enrichment works across vendors.** In that drill the fallback vendor answered the
+  first call (asking for all three lookups) and the primary continued the same
+  conversation.
+- **The two vendors count tokens differently.** The same risk scoring request was 3,593
+  input tokens on the primary and 2,331 on the fallback. Token counts are not comparable
+  across vendors; only cost is.
+
+### Cost: not known yet
+
+The fallback models are not in `config/pricing.yaml`, so the report shows `n/a` for the
+cost of any step the fallback answered and for that case's total. No price was guessed.
+The steps answered by the primary in the same runs are priced as usual.
+
+### Deny and refer on the fallback vendor
+
+Two more drills, one run each, with risk scoring forced onto the fallback
+(`--inject-fault risk_scoring:timeout:3`). Ledgers:
+`docs/evidence/drills/xvendor-risk_scoring-APP-1002/` and `...-APP-1003/`. The primary's
+figures are from `docs/evidence/APP-1002.jsonl` and `docs/evidence/APP-1003.jsonl`.
+
+| Case | Risk scoring by | Decision | Rules | Score | Rejections | Risk scoring step | Case in all |
+|---|---|---|---|---|---|---|---|
+| APP-1002 | gpt-5.6-terra (fallback) | deny | K1, K2, R3 | 0.47 | 0 | 3,469 ms | 10,483 ms |
+| APP-1002 | claude-sonnet-5-5 | deny | K1, K2, R3 | 0.40 | 0 | 2,143 ms | 8,119 ms |
+| APP-1003 | gpt-5.6-terra (fallback) | refer | R1, R3 | 0.62 | 0 | 3,746 ms | 10,115 ms |
+| APP-1003 | claude-sonnet-5-5 | refer | R1, R3 | 0.53 | 0 | 2,355 ms | 9,216 ms |
+
+- **Same decisions, same rules, same factors.** Both vendors chose the identical set of
+  factors in each case (three for APP-1002, five for APP-1003).
+- **The fallback model weights higher.** It gave every factor the top of its allowed
+  range (for example 0.15 for no sprinklers, where the primary gave 0.12), so its scores
+  are 0.07 and 0.09 higher. With APP-1004 that is three runs out of three at the edge of
+  the range. Here it changed nothing: APP-1002 is denied by knock-out rules whatever the
+  score, and 0.62 is still in the refer band (0.35 to 0.70) and at the top of the range
+  the expectations file accepts for APP-1003 (0.43 to 0.62).
+- **It can matter near a band edge.** A case the primary scores just under 0.35 or 0.70
+  could land in the next band on the fallback. That would move the decision toward
+  caution (refer instead of approve, deny instead of refer), never away from it, but it
+  is a real difference between vendors and it has not been measured on such a case.
+
+### Reasoning tokens: yes, on the strong-tier fallback
+
+After the first four drills the OpenAI-compatible adapter was changed to record the
+vendor's own count of reasoning tokens per call, so these two runs measure it.
+
+| Run | Fallback call | Output tokens billed | Of which reasoning |
+|---|---|---|---|
+| APP-1002 risk scoring | gpt-5.6-terra | 131 | 39 |
+| APP-1003 risk scoring | gpt-5.6-terra | 206 | 66 |
+
+So reasoning tokens **are** billed on full-size risk scoring requests to the strong-tier
+fallback model: 30% and 32% of the output of those calls. They are counted inside output
+tokens, so they are already in the token totals and will be in the cost once the model
+has a price. The adapter sends no reasoning setting; this is the model's own default.
+
+For the first four drills (APP-1004) the count was not recorded, and the answer there is
+an inference from reply sizes: the risk scoring call billed 169 output tokens for a
+107-character reply, where the primary bills 69 for the same shape, so it very likely
+included reasoning too; the intake, enrichment and recommendation calls were consistent
+with the reply alone. The fast-tier fallback model has not been measured with the new
+field.
+
+The primary vendor's adapter does not report a count. Thinking is off there.
+
+### Limits of this section
+
+- One run per drill, six runs in all, with faults injected rather than a real outage.
+- Only risk scoring was run on the fallback for the deny and refer cases; the other
+  three steps were run on it for APP-1004 only.
+- No case near a band edge was run on both vendors.
+- No cost figures until the fallback models' prices are added.

@@ -300,3 +300,41 @@ def test_load_pricing_that_cannot_be_used_fails_with_a_message_naming_the_file(
 
     with pytest.raises(PricingError, match="pricing.yaml"):
         load_pricing(path)
+
+
+# --- Reasoning tokens -------------------------------------------------------------------
+
+
+def _reasoning_case(*counts: int | None) -> tuple[Event, ...]:
+    """One risk scoring step whose calls report the given reasoning-token counts."""
+    ledger = Ledger("case-r")
+    open_case(ledger, {"business_name": "Test Co"}, AS_OF, "test-version")
+    calls = [
+        _ok("dear", 1_000, 500) | ({} if count is None else {"reasoning_tokens": count})
+        for count in counts
+    ]
+    _step(ledger, "risk_scoring", calls, 1_000)
+    return _close(ledger, "approve", "decided")
+
+
+def test_case_report_sums_the_reasoning_tokens_the_calls_reported() -> None:
+    report = _report(_reasoning_case(120, 30))
+
+    assert (report.steps[0].reasoning_tokens, report.reasoning_tokens) == (150, 150)
+
+
+def test_case_report_reasoning_tokens_are_already_inside_output_and_add_no_cost() -> None:
+    with_count, without = _report(_reasoning_case(120)), _report(_reasoning_case(None))
+
+    assert with_count.output_tokens == without.output_tokens == 500
+    assert with_count.cost_usd == pytest.approx(without.cost_usd)
+
+
+def test_case_report_reasoning_is_unknown_when_no_call_reported_a_count() -> None:
+    report = _report(_reasoning_case(None))
+
+    assert (report.steps[0].reasoning_tokens, report.reasoning_tokens) == (None, None)
+
+
+def test_case_report_a_reported_zero_stays_zero_not_unknown() -> None:
+    assert _report(_reasoning_case(0)).steps[0].reasoning_tokens == 0
